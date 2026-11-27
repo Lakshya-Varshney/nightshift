@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nightshift"
+version = "0.1.0"
+description = "On-call first-response agent for a data pipeline, engineered so it cannot drop your production database."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "psycopg[binary]>=3.3.6",
+    "psycopg-pool>=3.3.3",
+    "pydantic>=2.9,<3",
+    "apscheduler>=3.10,<4",
+    "openai>=1.50",
+    "faker>=30",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+# Everything needed to run the tests and the linter: pip install -e ".[dev]"
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2.3",
+    "hypothesis>=6.100",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+nightshift = "nightshift.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+nightshift = ["control/static/*", "llm/cassettes/*"]
+
+# ------------------------------------------------------------------ tests
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+# A hung database test must fail fast, not hang the suite.
+timeout = 30
+markers = [
+    "db: needs the Postgres container (docker compose up -d db)",
+]
+
+# ------------------------------------------------------------------ lint
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+extend-exclude = ["traps/pack"]
+
+[tool.ruff.lint]
+# B  = flake8-bugbear: includes B012 (return/break/continue inside finally swallows a
+#      cancellation). Required by CLAUDE.md section 12.
+# BLE = no blind except. E722 (bare except) is in E.
+# ASYNC = blocking calls inside async code. TID = banned APIs (see below).
+select = ["E", "F", "I", "B", "UP", "BLE", "ASYNC", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"asyncio.shield".msg = "The caller sees 'cancelled' while the shielded work keeps running and can still commit (CLAUDE.md section 12)."
+"asyncio.to_thread".msg = "Python cannot kill a thread, so a cancelled thread keeps running. Everything is async (CLAUDE.md section 12)."
+"asyncio.wait_for".msg = "Use asyncio.timeout(): wait_for has a history of eating cancellations (CLAUDE.md section 12)."
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may assert on deliberately broken snippets and use broad exceptions.
+"tests/**" = ["BLE001"]

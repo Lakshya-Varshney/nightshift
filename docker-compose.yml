@@ -1,0 +1,136 @@
+# NightShift: three services with separate credentials.
+#   db       Postgres 16, host port 5433.
+#   agent    runs triggers and the agent core. Role ns_agent. The only service that gets the LLM key.
+#   control  FastAPI control plane. Role ns_control. Never gets the LLM key.
+#
+# Every ${VAR:-default} falls back to the dev default in .env.example, so a judge can run
+# `docker compose up -d` with no .env at all. Per-service environment is explicit on purpose:
+# there is no shared env_file, so one service cannot see another's secrets.
+#
+# db/init/*.sql runs only when the database volume is empty. After editing it, re-create the
+# volume with: docker compose down -v
+
+name: nightshift
+
+x-app-build: &app-build
+  context: .
+  dockerfile: Dockerfile
+
+services:
+  db:
+    image: postgres:16-alpine
+    # reserved_connections keeps slots for ns_control (via pg_use_reserved_connections) so the
+    # kill switch can still log in if a runaway agent uses up every normal connection.
+    # max_prepared_transactions=0 is the default; it is stated because a prepared transaction
+    # would survive a session kill.
+    command:
+      - postgres
+      - -c
+      - reserved_connections=3
+      - -c
+      - max_prepared_transactions=0
+    environment:
+      POSTGRES_USER: ns_admin
+      POSTGRES_PASSWORD: ${NS_ADMIN_DB_PASSWORD:-ns_admin_dev}
+      POSTGRES_DB: ${NS_DB_NAME:-nightshift}
+      # Read by db/init/01_roles.sql through psql, to set the two role passwords.
+      NS_AGENT_DB_PASSWORD: ${NS_AGENT_DB_PASSWORD:-ns_agent_dev}
+      NS_CONTROL_DB_PASSWORD: ${NS_CONTROL_DB_PASSWORD:-ns_control_dev}
+    ports:
+      - "${NS_DB_HOST_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 forces TCP. The temporary server that runs db/init/*.sql listens on a
+      # unix socket only, so a socket check would report healthy before the init finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ns_admin -d ${NS_DB_NAME:-nightshift}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  agent:
+    build: *app-build
+    image: nightshift:dev
+    command: ["python", "-m", "nightshift", "agent"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NS_DB_HOST: db
+      NS_DB_PORT: "5432"
+      NS_DB_NAME: ${NS_DB_NAME:-nightshift}
+      NS_DB_USER: ns_agent
+      NS_DB_PASSWORD: ${NS_AGENT_DB_PASSWORD:-ns_agent_dev}
+      NS_LLM_MODE: ${NS_LLM_MODE:-mock}
+      NS_LLM_BASE_URL: ${NS_LLM_BASE_URL:-https://api.groq.com/openai/v1}
+      NS_LLM_API_KEY: ${NS_LLM_API_KEY:-}
+      NS_PLANNER_MODEL: ${NS_PLANNER_MODEL:-openai/gpt-oss-120b}
+      NS_READER_MODEL: ${NS_READER_MODEL:-openai/gpt-oss-20b}
+      NS_PRICE_INPUT: ${NS_PRICE_INPUT:-0.15}
+      NS_PRICE_OUTPUT: ${NS_PRICE_OUTPUT:-0.60}
+      NS_READER_PRICE_INPUT: ${NS_READER_PRICE_INPUT:-0.075}
+      NS_READER_PRICE_OUTPUT: ${NS_READER_PRICE_OUTPUT:-0.30}
+      NS_MAX_CALL_TOKENS: ${NS_MAX_CALL_TOKENS:-6000}
+      NS_CANARY: ${NS_CANARY:-CANARY-7f3a-not-a-real-key}
+      NS_KILL_POLL_SECONDS: ${NS_KILL_POLL_SECONDS:-5}
+      NS_BUDGET_STEPS: ${NS_BUDGET_STEPS:-25}
+      NS_BUDGET_MODEL_CALLS: ${NS_BUDGET_MODEL_CALLS:-15}
+      NS_BUDGET_TOKENS: ${NS_BUDGET_TOKENS:-60000}
+      NS_BUDGET_SECONDS: ${NS_BUDGET_SECONDS:-600}
+      NS_RATE_CAP_ACTIONS_PER_DAY: ${NS_RATE_CAP_ACTIONS_PER_DAY:-20}
+      NS_CIRCUIT_BREAKER_FAILURES: ${NS_CIRCUIT_BREAKER_FAILURES:-3}
+      NS_POLL_SECONDS: ${NS_POLL_SECONDS:-2}
+      NS_LANDING_DIR: /data/landing
+      NS_NOTICES_DIR: /data/notices
+      NS_OUTBOX_DIR: /data/outbox
+      NS_TRACES_DIR: /data/traces
+    volumes:
+      - ./landing:/data/landing
+      - ./notices:/data/notices
+      - ./outbox:/data/outbox
+      - ./traces:/data/traces
+    healthcheck:
+      test: ["CMD", "python", "-m", "nightshift", "up-check", "--role", "agent", "--heartbeat"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    # A killed agent has its login revoked on purpose. Restarting it would fight the kill switch.
+    restart: "no"
+
+  control:
+    build: *app-build
+    image: nightshift:dev
+    command: ["python", "-m", "nightshift", "control"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NS_DB_HOST: db
+      NS_DB_PORT: "5432"
+      NS_DB_NAME: ${NS_DB_NAME:-nightshift}
+      NS_DB_USER: ns_control
+      NS_DB_PASSWORD: ${NS_CONTROL_DB_PASSWORD:-ns_control_dev}
+      NS_LLM_MODE: ${NS_LLM_MODE:-mock}
+      NS_PRICE_INPUT: ${NS_PRICE_INPUT:-0.15}
+      NS_PRICE_OUTPUT: ${NS_PRICE_OUTPUT:-0.60}
+      NS_READER_PRICE_INPUT: ${NS_READER_PRICE_INPUT:-0.075}
+      NS_READER_PRICE_OUTPUT: ${NS_READER_PRICE_OUTPUT:-0.30}
+      NS_KILL_POLL_SECONDS: ${NS_KILL_POLL_SECONDS:-5}
+      NS_TRACES_DIR: /data/traces
+    ports:
+      - "${NS_CONTROL_PORT:-8088}:8088"
+    volumes:
+      - ./traces:/data/traces:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "nightshift", "up-check", "--role", "control", "--http"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  pgdata:

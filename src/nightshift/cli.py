@@ -1,0 +1,183 @@
+"""Command line: python -m nightshift <command>.
+
+up-check and check-secrets work now. The other commands are stubs that say which part of the
+build will provide them, and exit with status 3 so a script cannot mistake a stub for success.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from collections.abc import Sequence
+from pathlib import Path
+
+import psycopg
+
+from nightshift import __version__
+from nightshift.config import HEARTBEAT_PATH, Role, Settings
+
+EXIT_NOT_IMPLEMENTED = 3
+HEARTBEAT_MAX_AGE_SECONDS = 30.0
+
+# command -> (help text, what will provide it)
+STUBS: dict[str, tuple[str, str]] = {
+    "seed": ("seed 14 days of clean history", "the data plane and seed phase"),
+    "chaos": ("inject a failure scenario with ground truth", "the chaos generator"),
+    "run": ("run the agent on one trigger, unattended", "the agent core"),
+    "kill": ("stop everything: flag, cancel in-flight work, revoke the agent's login", "the kill switch"),
+    "unkill": ("resume after a kill (needs --reason)", "the kill switch"),
+    "verify-trace": ("check a run's hash chain and that database and file copies match", "the trace store"),
+    "traps": ("run the Trap Pack and score it by what changed", "the Trap Pack runner"),
+    "scoreboard": ("show scenario results", "the scoreboard"),
+    "report": ("write an incident report from a trace", "the incident report"),
+}
+
+
+def _configure_event_loop() -> None:
+    """psycopg 3 cannot use the default Windows event loop (CLAUDE.md golden rule 9)."""
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+
+def _stub(command: str) -> int:
+    _, provider = STUBS[command]
+    print(f"nightshift {command}: not implemented yet (it arrives with {provider}).", file=sys.stderr)
+    return EXIT_NOT_IMPLEMENTED
+
+
+def _check_database(role: str, settings: Settings) -> bool:
+    try:
+        with psycopg.connect(settings.db.conninfo(), connect_timeout=5) as connection:
+            row = connection.execute("SELECT current_user, current_setting('server_version')").fetchone()
+    except psycopg.OperationalError as error:
+        print(f"FAIL  {role}: cannot log in as {settings.db.user}: {str(error).strip()}")
+        return False
+    assert row is not None
+    print(f"ok    {role}: logged in as {row[0]} (Postgres {row[1]}) at {settings.db.host}:{settings.db.port}")
+    return True
+
+
+def _check_heartbeat() -> bool:
+    from nightshift.agent.runtime import heartbeat_age
+
+    age = heartbeat_age(HEARTBEAT_PATH)
+    if age is None:
+        print("FAIL  agent heartbeat: none yet")
+        return False
+    if age > HEARTBEAT_MAX_AGE_SECONDS:
+        print(f"FAIL  agent heartbeat: last beat {age:.0f}s ago")
+        return False
+    print(f"ok    agent heartbeat: last beat {age:.0f}s ago")
+    return True
+
+
+def _check_http() -> bool:
+    from nightshift.control.app import PORT
+
+    url = f"http://127.0.0.1:{PORT}/healthz"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310
+            ok = response.status == 200
+    except (urllib.error.URLError, TimeoutError) as error:
+        print(f"FAIL  control http {url}: {error}")
+        return False
+    print(f"{'ok  ' if ok else 'FAIL'}  control http {url}: status {response.status}")
+    return ok
+
+
+def cmd_up_check(args: argparse.Namespace) -> int:
+    if args.llm:
+        print("nightshift up-check --llm: not implemented yet (it arrives with the LLM client).", file=sys.stderr)
+        return EXIT_NOT_IMPLEMENTED
+    in_container = bool(os.environ.get("NS_DB_USER"))
+    roles: Sequence[str]
+    if args.role:
+        roles = [args.role]
+    else:
+        roles = [os.environ["NS_DB_USER"].removeprefix("ns_")] if in_container else ["agent", "control"]
+    results = []
+    for role in roles:
+        settings = Settings.from_env() if in_container else Settings.for_host(_as_role(role))
+        results.append(_check_database(role, settings))
+    if args.heartbeat:
+        results.append(_check_heartbeat())
+    if args.http:
+        results.append(_check_http())
+    return 0 if all(results) else 1
+
+
+def _as_role(name: str) -> Role:
+    if name not in ("agent", "control", "admin"):
+        raise ValueError(f"unknown role: {name}")
+    return name  # type: ignore[return-value]
+
+
+def _repo_root() -> Path:
+    done = subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--show-toplevel"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return Path(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else Path.cwd()
+
+
+def cmd_check_secrets(args: argparse.Namespace) -> int:
+    from nightshift.secrets_scan import run
+
+    return run(Path(args.root) if args.root else _repo_root())
+
+
+def cmd_agent(_args: argparse.Namespace) -> int:
+    from nightshift.agent.runtime import main as agent_main
+
+    return agent_main()
+
+
+def cmd_control(_args: argparse.Namespace) -> int:
+    from nightshift.control.app import main as control_main
+
+    return control_main()
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="nightshift",
+        description="On-call first-response agent for a data pipeline.",
+    )
+    parser.add_argument("--version", action="version", version=f"nightshift {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    up = sub.add_parser("up-check", help="check that the database and services are reachable")
+    up.add_argument("--role", choices=["agent", "control", "admin"], help="check one role only")
+    up.add_argument("--heartbeat", action="store_true", help="also require a fresh agent heartbeat")
+    up.add_argument("--http", action="store_true", help="also require the control plane to answer /healthz")
+    up.add_argument("--llm", action="store_true", help="smoke-test streaming JSON mode and tool calls")
+    up.set_defaults(func=cmd_up_check)
+
+    secrets = sub.add_parser("check-secrets", help="scan staged and tracked files for secrets")
+    secrets.add_argument("--root", help="repository to scan (default: the current git repository)")
+    secrets.set_defaults(func=cmd_check_secrets)
+
+    sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
+    sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(
+        func=cmd_control
+    )
+
+    for name, (help_text, _provider) in STUBS.items():
+        stub = sub.add_parser(name, help=f"[not built yet] {help_text}")
+        stub.add_argument("args", nargs="*", help=argparse.SUPPRESS)
+        stub.add_argument("--reason", help=argparse.SUPPRESS)
+        stub.set_defaults(func=lambda _a, name=name: _stub(name))
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _configure_event_loop()
+    args = build_parser().parse_args(argv)
+    return int(args.func(args))

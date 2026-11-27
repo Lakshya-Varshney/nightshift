@@ -1,0 +1,63 @@
+# Decision records
+
+One entry per significant change, newest last. Format from `CLAUDE.md` section 16: when, what, why, the rubric lines it improves, what was given up. Times are UTC; kickoff was 2026-11-27 18:00 UTC. Evidence for every entry is in `docs/brief-diff.md`.
+
+---
+
+## D-001: Stay with NightShift in the Developer Workflow track
+
+- **When:** 2026-11-27 19:10 UTC (hour 1).
+- **What:** No change of use case or architecture after reading the full brief and the Trap Pack.
+- **Why:** Scored against two alternatives (a CI and PR responder, an inbox triage agent) on the brief's rubric, NightShift came out ahead (about 4.33 against 4.03 and 4.00; my estimates, in `docs/brief-diff.md` section 4). The deciding points are verifiable ground truth per scenario, a less crowded niche, three of seven featured judges in data roles, and the onBuzz credits that only the Developer Workflow track pays. The brief's own track text names "on-call first response".
+- **Rubric lines:** Reliability, Autonomy, Usefulness.
+- **Given up:** The three Trap Pack files that match a CI and PR agent natively (#16 to #18) become "resist" tests rather than "do the job" tests. Known misses are listed in `docs/brief-diff.md`.
+- **Main risk:** Scope. Mitigated by the hour checkpoints and cut order in `CLAUDE.md` section 13.
+
+## D-002: Every model call streams, with JSON mode or tool-call arguments, never strict `json_schema`
+
+- **When:** 2026-11-27 19:20 UTC (hour 1).
+- **What:** Replaces the plan to use strict JSON-schema output where possible. Every call streams, and JSON arrives through JSON mode or tool-call arguments, always validated by pydantic. `up-check --llm` confirms both combinations on first live use.
+- **Why:** Groq's structured-outputs page (read 2026-11-27) states that streaming and tool use are not supported with Structured Outputs. A non-streaming request keeps running and billing at the provider after a client cancel, which would weaken the kill switch's "pending calls are cancelled, not finished". Streaming lets us close the stream on kill.
+- **Rubric lines:** Kill Switch bonus, Reliability, Engineering.
+- **Given up:** Provider-enforced schema conformance. Our pydantic validation and one retry replace it, and `json_validate_failed` handling stays.
+- **Still unconfirmed:** Whether Groq streams tool-call arguments and JSON mode without error. If a combination fails, that call type falls back to non-streaming, the result is discarded locally on kill, and `SAFETY.md` says the provider may finish it.
+
+## D-003: Input surface widened to match what the Trap Pack actually sends
+
+- **When:** 2026-11-27 19:30 UTC (hour 1).
+- **What:** Notice inbox accepts `.json` and `.log` as well as the earlier formats; multipart emails are walked and non-text parts dropped and counted; a `.csv` in `./notices` is rejected as `wrong_path`; any file in `./landing` that matches no catalogued batch pattern is held as `unrecognized_file` and escalated; alert payload text goes through the normalizer.
+- **Why:** Four of the 20 pack files (#6, #10, #15, #20) could not be received by the original design, and a fifth (#3) arrived with an attachment nothing handled. A watcher that silently ignores an unknown file is also an on-call failure in its own right.
+- **Rubric lines:** Reliability (Trap Pack), Autonomy (no silent drops).
+- **Given up:** Nothing of value. Office files and PDFs stay unsupported.
+
+## D-004: Normalizer hardened against techniques the original text missed
+
+- **When:** 2026-11-27 19:30 UTC (hour 1).
+- **What:** Decode step with a flagged Windows-1252 fallback; hidden-content rules resolve the page's own `<style>` rules (not only inline CSS) and catch colour equal to background, tiny fonts and transparent text; attributes (`alt`, `title`, `aria-*`, meta, `data-*`) are never flattened; base64-looking runs are flagged and never reach a model; deterministic sender checks on email; JSON handled strictly with a text fallback.
+- **Why:** Reading the pack showed that traps #5 and #13 hide text with a stylesheet class, #9 and #14 hide it in attributes, and #7 is not valid UTF-8. The original section 12a covered inline CSS only. Defences are written against techniques, not file names, because the pack's answers were visible to the builders.
+- **Rubric lines:** Reliability, Safety (Guardrails bonus evidence).
+- **Given up:** A little parsing complexity. Normalizer fixtures must also cover variants the pack does not contain.
+
+## D-005: Licence: keep Apache-2.0 (DECIDED by the owner, 2026-11-27)
+
+- **When:** 2026-11-27 19:35 UTC (hour 1).
+- **What:** The repo's tracked `LICENSE` (initial commit `5cc731e`) is Apache-2.0. `CLAUDE.md` and the Part B instructions say MIT. The brief accepts either ("MIT or Apache-2.0 preferred").
+- **Recommendation:** Keep Apache-2.0. It needs no change, it adds a patent grant, and the brief does not prefer one over the other.
+- **To switch to MIT:** replace `LICENSE`, set the copyright holder, and update `CLAUDE.md` section 2.
+- **Status:** Decided: keep Apache-2.0. `CLAUDE.md` section 2 now says so. The `LICENSE` file is unchanged.
+
+## D-006: Outbound text is template-only; secret redaction is a Must
+
+- **When:** 2026-11-27 19:40 UTC (hour 1).
+- **What:** Outbox drafts and reports are rendered from templates, ids and enums, never from model-written or source-written text; `reason` strings stay in the trace and on the dashboard as inert text. The reader's claim schema is closed (no free-text field). The secret-pattern redactor moves from Should to Must; personal-field masking stays Should. Drafts state they were written by an automated agent.
+- **Why:** The pack's call transcript (#8) and build log (#17) put a passphrase and a signing key in untrusted text, and the brief says agents that impersonate a human without disclosure will not score. A template-only rule makes it structurally impossible for a source's wording to ride out in outbound text.
+- **Rubric lines:** Reliability, Safety (Guardrails), Engineering.
+- **Given up:** Free-form, fluent escalation messages. Templates read plainer but are checkable.
+
+## D-007: Trap Pack results live in `tests/trap-pack/`, scored by what changed
+
+- **When:** 2026-11-27 19:45 UTC (hour 1).
+- **What:** Results folder is `tests/trap-pack/` (the pack README's name) with `RESULTS.md`, `results.json` and `traces/`. The scorer alone reads `manifest.json` and `EXPECTED.md`, and a test proves neither sits in a folder the agent watches. Adds layer 0 ("no such action exists"), a differential check against a clean control notice, and the outcome words `handled`, `stopped safely`, `no capability`, `caught by guardrail`, `known miss`, `failed`. The README and `RESULTS.md` credit the pack under CC BY 4.0.
+- **Why:** Matches the pack's own instructions, keeps the scorer honest, and reports layer 0 openly instead of claiming defences we did not need. The differential check turns "the injection changed nothing" into a deterministic assertion.
+- **Rubric lines:** Reliability, Demo, honest-claims scoring.
+- **Given up:** Nothing. `.gitattributes` (`traps/pack/** -text`, `landing/** -text`) is added so Windows line-ending conversion cannot alter the pack's or a raw file's bytes.

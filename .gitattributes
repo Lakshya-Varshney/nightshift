@@ -1,0 +1,13 @@
+# LF everywhere, so Windows checkouts never put CRLF into SQL, shell or Python that Docker mounts.
+* text=auto eol=lf
+
+# Evidence files keep their exact bytes. A line-ending conversion would change the Trap Pack
+# as released and the SHA-256 of any raw landed file (CLAUDE.md golden rule 11).
+traps/pack/** -text
+landing/** -text
+tests/fixtures/raw/** -text
+
+# Always LF, even if a checkout config says otherwise.
+*.sh text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf

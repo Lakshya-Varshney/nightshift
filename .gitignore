@@ -1,0 +1,35 @@
+# Secrets: .env stays local, only .env.example is committed
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Runtime data: Postgres volumes and the folders the agent watches or writes.
+# Only the .gitkeep placeholders are committed. traces/ is committed on purpose (real run logs).
+pgdata/
+data/
+landing/*
+!landing/.gitkeep
+notices/*
+!notices/.gitkeep
+outbox/*
+!outbox/.gitkeep
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

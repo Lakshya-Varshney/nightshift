@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import pytest
+
+from nightshift.cli import EXIT_NOT_IMPLEMENTED, STUBS, build_parser, main
+
+
+@pytest.mark.parametrize("command", sorted(STUBS))
+def test_every_stub_says_so_and_exits_with_status_three(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([command]) == EXIT_NOT_IMPLEMENTED
+    assert "not implemented yet" in capsys.readouterr().err
+
+
+def test_all_commands_in_the_brief_exist() -> None:
+    wanted = {
+        "up-check", "seed", "chaos", "run", "kill", "unkill",
+        "verify-trace", "traps", "scoreboard", "report", "check-secrets",
+    }
+    parser = build_parser()
+    choices = next(a.choices for a in parser._actions if hasattr(a, "choices") and a.choices)  # noqa: SLF001
+    assert wanted <= set(choices)
+
+
+def test_stubs_accept_the_arguments_their_real_versions_will_take() -> None:
+    assert main(["kill", "--reason", "demo"]) == EXIT_NOT_IMPLEMENTED
+    assert main(["unkill", "--reason", "demo"]) == EXIT_NOT_IMPLEMENTED
+    assert main(["verify-trace", "run1"]) == EXIT_NOT_IMPLEMENTED
+
+
+def test_up_check_llm_is_honest_about_not_existing_yet() -> None:
+    assert main(["up-check", "--llm"]) == EXIT_NOT_IMPLEMENTED
+
+
+def test_an_unknown_command_is_an_argparse_error() -> None:
+    with pytest.raises(SystemExit) as stop:
+        main(["definitely-not-a-command"])
+    assert stop.value.code == 2
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures("database")
+def test_up_check_logs_in_as_both_roles(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["up-check"]) == 0
+    out = capsys.readouterr().out
+    assert "logged in as ns_agent" in out
+    assert "logged in as ns_control" in out
