@@ -10,10 +10,9 @@ from pathlib import Path
 
 import psycopg
 
-from nightshift.audit.profile import parse_number
+from nightshift.agent.verifier import raw_file_totals
 from nightshift.chaos.generator import inject
 from nightshift.control.trace import TraceWriter
-from nightshift.intake import structure
 from nightshift.intake.ingest import ingest_file
 
 Connect = Callable[..., psycopg.Connection]
@@ -32,11 +31,7 @@ class Staged:
         with TraceWriter(connect("agent"), tmp_path / "traces") as trace:
             self.result = ingest_file(self.agent, trace, done.landing_files[0])
         self.batch_id = self.result.batch_id
-        inspection = structure.inspect_bytes(done.landing_files[0].read_bytes())
-        self.raw_rows = inspection.data_rows
-        header = inspection.header
-        amount_index = header.index("amount")
-        self.raw_sum = sum((parse_number(row[amount_index]) or Decimal(0) for row in inspection.rows), start=Decimal(0))
+        self.raw_rows, self.raw_sum = raw_file_totals(done.landing_files[0].read_bytes())
 
     def verify(self, findings: int = 0, raw_rows: int | None = None, raw_sum: Decimal | None = None) -> bool:
         row = self.agent.execute(
