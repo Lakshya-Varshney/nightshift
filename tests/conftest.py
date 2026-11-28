@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import psycopg
@@ -49,3 +49,28 @@ def seeded(database: None, tmp_path_factory: pytest.TempPathFactory) -> None:
         Settings.for_host("admin").db.conninfo(), connect_timeout=5, autocommit=True
     ) as connection:
         ensure_seeded(connection, traces_dir)
+
+
+_CLEAN_UP_BATCHES = (
+    "DELETE FROM staging.findings WHERE batch_id IN (SELECT batch_id FROM raw.file_receipts WHERE source <> 'seed')",
+    "DELETE FROM staging.batch_state WHERE batch_id IN (SELECT batch_id FROM raw.file_receipts WHERE source <> 'seed')",
+    "DELETE FROM staging.order_rows WHERE batch_id IN (SELECT batch_id FROM raw.file_receipts WHERE source <> 'seed')",
+    "DELETE FROM raw.order_rows WHERE batch_id IN (SELECT batch_id FROM raw.file_receipts WHERE source <> 'seed')",
+    "DELETE FROM raw.file_receipts WHERE source <> 'seed'",
+)
+
+
+@pytest.fixture
+def clean_batches(seeded: None) -> Iterator[None]:
+    """Remove every batch a test landed (anything not seeded), before and after the test.
+
+    The test database is the dev database and control.trace cannot be truncated, so tests clean
+    up their own rows instead of resetting the database."""
+    def wipe() -> None:
+        with psycopg.connect(Settings.for_host("admin").db.conninfo(), connect_timeout=5, autocommit=True) as admin:
+            for statement in _CLEAN_UP_BATCHES:
+                admin.execute(statement)  # type: ignore[arg-type]
+
+    wipe()
+    yield
+    wipe()

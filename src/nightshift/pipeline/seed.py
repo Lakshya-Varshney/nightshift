@@ -96,9 +96,7 @@ def history_fingerprint() -> dict[str, str]:
 
 def is_seeded(connection: psycopg.Connection) -> bool:
     """True when the database already holds exactly the history this code would generate."""
-    stored = dict(
-        connection.execute("SELECT batch_id, sha256 FROM raw.file_receipts WHERE source = 'seed'").fetchall()
-    )
+    stored = dict(connection.execute("SELECT batch_id, sha256 FROM raw.file_receipts WHERE source = 'seed'").fetchall())
     if stored != history_fingerprint():
         return False
     ledger = connection.execute("SELECT count(*) FROM prod.batch_ledger WHERE source = 'seed'").fetchone()
@@ -148,9 +146,10 @@ def _load_metadata(connection: psycopg.Connection) -> None:
 
 def _load_customers(connection: psycopg.Connection) -> int:
     customers = make_customers()
-    with connection.cursor() as cursor, cursor.copy(
-        "COPY prod.customers (customer_id, name, email, created_at) FROM STDIN"
-    ) as copy:
+    with (
+        connection.cursor() as cursor,
+        cursor.copy("COPY prod.customers (customer_id, name, email, created_at) FROM STDIN") as copy,
+    ):
         for customer in customers:
             copy.write_row((customer["customer_id"], customer["name"], customer["email"], customer["created_at"]))
     return len(customers)
@@ -180,8 +179,17 @@ def _load_history(connection: psycopg.Connection) -> int:
                 for row_num, row in enumerate(make_rows(hour), start=1):
                     copy.write_row(
                         (
-                            batch_id, row_num, row["order_id"], row["customer_id"], row["order_ts"], row["amount"],
-                            row["shipping_amount"], row["discount_amount"], row["status"], None, "{}",
+                            batch_id,
+                            row_num,
+                            row["order_id"],
+                            row["customer_id"],
+                            row["order_ts"],
+                            row["amount"],
+                            row["shipping_amount"],
+                            row["discount_amount"],
+                            row["status"],
+                            None,
+                            "{}",
                         )
                     )
                     total_rows += 1

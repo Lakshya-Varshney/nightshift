@@ -172,6 +172,38 @@ def cmd_seed(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ingest(args: argparse.Namespace) -> int:
+    """Poll ./landing and ingest every stable file as the agent role. --once: one pass, then exit."""
+    import time
+
+    from nightshift.control.trace import TraceWriter
+    from nightshift.intake.ingest import ingest_file
+    from nightshift.intake.watcher import LandingWatcher
+
+    settings = settings_for("agent")
+    watcher = LandingWatcher(settings.landing_dir)
+    try:
+        with (
+            psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection,
+            TraceWriter(connection, settings.traces_dir) as trace,
+        ):
+            print(f"watching {settings.landing_dir} (trace run {trace.run_id})")
+            passes = 0
+            while True:
+                for path in watcher.poll():
+                    result = ingest_file(connection, trace, path)
+                    print(f"{result.status:15} {result.batch_id} rows={result.data_rows} issues={list(result.issues)}")
+                passes += 1
+                if args.once and passes >= 2:
+                    return 0
+                time.sleep(settings.poll_seconds)
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot log in as {settings.db.user}: {str(error).strip()}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 0
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -213,6 +245,10 @@ def build_parser() -> argparse.ArgumentParser:
     seed_parser = sub.add_parser("seed", help="reset the sandbox and seed 14 days of clean history")
     seed_parser.add_argument("--traces-dir", help="where to write the seed trace (default: NS_TRACES_DIR)")
     seed_parser.set_defaults(func=cmd_seed)
+
+    ingest_parser = sub.add_parser("ingest", help="poll ./landing and ingest batch files as the agent role")
+    ingest_parser.add_argument("--once", action="store_true", help="two polls (a file must be stable), then exit")
+    ingest_parser.set_defaults(func=cmd_ingest)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(
