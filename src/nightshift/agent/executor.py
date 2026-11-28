@@ -30,8 +30,8 @@ from typing import Any, Literal
 
 import psycopg
 
-from nightshift.agent.actions import REGISTRY, ActionContext, ActionError, UndoSpec, run_undo
-from nightshift.agent.policy import PolicyState, evaluate
+from nightshift.agent.actions import REGISTRY, ActionContext, ActionError, UndoSpec, estimate_rows, run_undo
+from nightshift.agent.policy import HypothesisFact, PolicyState, evaluate
 from nightshift.contracts import ApprovalRequest, Plan, PlanStep
 from nightshift.control.trace import TraceWriter
 from nightshift.intake import structure
@@ -58,6 +58,10 @@ class Incident:
     recorded: bool = True
     """False for a clean batch's publish: it runs under an id for its idempotency keys, but no incident exists,
     so its trace events carry no incident id."""
+    hypotheses: dict[str, HypothesisFact] = field(default_factory=dict)
+    """The incident's validated ledger, as the gate will see it. Set by the diagnoser's code, never by the model."""
+    tool_events: frozenset[str] = frozenset()
+    """The trace event ids of this incident's real tool results (what evidence must cite)."""
 
 
 @dataclass
@@ -105,7 +109,9 @@ class Executor:
 
     # ------------------------------------------------------------ the gate's view of the world
 
-    def build_state(self) -> PolicyState:
+    def build_state(
+        self, incident: Incident | None = None, plan: Plan | None = None, step: PlanStep | None = None
+    ) -> PolicyState:
         c = self.connection
         flags = dict(c.execute("SELECT name, value FROM control.flags").fetchall())
         batches = dict(c.execute("SELECT batch_id, status FROM staging.batch_state").fetchall())
@@ -135,6 +141,11 @@ class Executor:
             r[0] for r in c.execute("SELECT incident_id FROM staging.incidents WHERE closed_at IS NULL").fetchall()
         )
         used = frozenset(r[0] for r in c.execute("SELECT idem_key FROM staging.idempotency_keys").fetchall())
+        batch_rows = {
+            b: int(n) for b, n in c.execute("SELECT batch_id, data_rows FROM staging.batch_state WHERE data_rows > 0")
+        }
+        soaked = frozenset(r[0] for r in c.execute("SELECT batch_id FROM staging.soak_state WHERE passed").fetchall())
+        affected = {step.idempotency_key: estimate_rows(c, step.action, dict(step.args))} if step is not None else {}
         return PolicyState(
             kill_switch=flags.get("kill_switch", "off") != "off",
             automation_on=flags.get("automation", "on") == "on",
@@ -146,6 +157,12 @@ class Executor:
             open_incidents=open_incidents,
             used_keys=used,
             today=self.clock().date(),
+            plan_source=plan.source if plan is not None else "fast_path",
+            hypotheses=dict(incident.hypotheses) if incident is not None else {},
+            tool_events=incident.tool_events if incident is not None else frozenset(),
+            batch_rows=batch_rows,
+            rows_affected=affected,
+            soak_passed=soaked,
         )
 
     # ------------------------------------------------------------ tracing helpers
@@ -166,7 +183,7 @@ class Executor:
         result = ExecutionResult("completed", [])
         for step in plan.steps:
             spec = REGISTRY.get(step.action)
-            state = self.build_state()
+            state = self.build_state(incident, plan, step)
             decision = evaluate(step, state)
             gate_event = self._emit(
                 incident,
@@ -181,7 +198,7 @@ class Executor:
             )
             if not decision.allowed:
                 result.failed_step, result.rule_ids = step.step_id, decision.rule_ids
-                if decision.tier == 3 and decision.rule_ids == ["R8"]:
+                if decision.tier == 3 and decision.rule_ids[-1:] == ["R8"]:
                     result.status = "awaiting_approval"
                     result.proposals.append(self._propose(plan, step, incident, gate_event))
                 else:

@@ -43,8 +43,12 @@ def plan(plan_id: str = "p1", steps: list[PlanStep] | None = None) -> Plan:
 
 def test_finding_round_trips() -> None:
     finding = Finding(
-        id="f1", check="null_rate", column="customer_id", severity="critical",
-        metrics={"null_rate": 0.31, "baseline": 0.01, "flag": True}, row_count=124,
+        id="f1",
+        check="null_rate",
+        column="customer_id",
+        severity="critical",
+        metrics={"null_rate": 0.31, "baseline": 0.01, "flag": True},
+        row_count=124,
     )
     assert Finding.model_validate(finding.model_dump()) == finding
 
@@ -70,8 +74,11 @@ def test_contracts_are_immutable() -> None:
 
 def test_incident_requires_a_timezone_and_a_known_status() -> None:
     base = {
-        "id": "inc1", "trigger": Trigger(type="file", ref="orders_2026112803.csv"),
-        "pipeline": "orders", "criticality": "critical", "status": "open",
+        "id": "inc1",
+        "trigger": Trigger(type="file", ref="orders_2026112803.csv"),
+        "pipeline": "orders",
+        "criticality": "critical",
+        "status": "open",
     }
     assert Incident(opened_at=NOW, **base).status == "open"  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
@@ -87,7 +94,10 @@ def test_supported_hypothesis_must_cite_evidence() -> None:
     with pytest.raises(ValidationError, match="evidence"):
         Hypothesis(id="h1", failure_class=FailureClass.SCHEMA_DRIFT, confidence=0.9, status="supported")
     ok = Hypothesis(
-        id="h1", failure_class=FailureClass.SCHEMA_DRIFT, confidence=0.9, status="supported",
+        id="h1",
+        failure_class=FailureClass.SCHEMA_DRIFT,
+        confidence=0.9,
+        status="supported",
         evidence_for=[Evidence(trace_event_id="ev-7", note="column missing from catalog")],
     )
     assert ok.evidence_for[0].trace_event_id == "ev-7"
@@ -157,9 +167,14 @@ def test_a_denial_must_name_its_rule() -> None:
 
 def approval(**overrides: object) -> ApprovalRequest:
     fields: dict[str, object] = {
-        "id": "ap1", "plan_hash": plan().hash, "step_id": "s1", "action": "delete_prod_rows",
-        "requested_at": NOW, "expires_at": NOW + timedelta(minutes=30),
-        "status": "approved", "decided_by": "oncall-lead",
+        "id": "ap1",
+        "plan_hash": plan().hash,
+        "step_id": "s1",
+        "action": "delete_prod_rows",
+        "requested_at": NOW,
+        "expires_at": NOW + timedelta(minutes=30),
+        "status": "approved",
+        "decided_by": "oncall-lead",
     }
     fields.update(overrides)
     return ApprovalRequest(**fields)  # type: ignore[arg-type]
@@ -198,11 +213,21 @@ def test_only_an_approved_approval_is_usable(status: str) -> None:
 
 def event(seq: int = 0, prev_hash: str = GENESIS_HASH, **overrides: object) -> TraceEvent:
     fields: dict[str, object] = {
-        "id": f"ev-{seq}", "run_id": "run1", "incident_id": "inc1", "seq": seq, "ts": NOW,
-        "actor": "agent", "saw": "batch orders_2026112803 landed", "decided": "run the auditor",
-        "tool": "audit_batch", "args": {"batch_id": "orders_2026112803", "z": 1, "a": 2},
-        "result": {"findings": 2, "null_rate": 0.31}, "outcome": "ok",
-        "rule_ids": [], "tokens": {"input": 120, "output": 40}, "latency_ms": 85,
+        "id": f"ev-{seq}",
+        "run_id": "run1",
+        "incident_id": "inc1",
+        "seq": seq,
+        "ts": NOW,
+        "actor": "agent",
+        "saw": "batch orders_2026112803 landed",
+        "decided": "run the auditor",
+        "tool": "audit_batch",
+        "args": {"batch_id": "orders_2026112803", "z": 1, "a": 2},
+        "result": {"findings": 2, "null_rate": 0.31},
+        "outcome": "ok",
+        "rule_ids": [],
+        "tokens": {"input": 120, "output": 40},
+        "latency_ms": 85,
         "prev_hash": prev_hash,
     }
     fields.update(overrides)

@@ -28,9 +28,7 @@ async def index() -> dict[str, str]:
 async def healthz() -> JSONResponse:
     settings = Settings.from_env()
     try:
-        connection = await psycopg.AsyncConnection.connect(
-            settings.db.conninfo(), connect_timeout=5, autocommit=True
-        )
+        connection = await psycopg.AsyncConnection.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True)
         async with connection:
             cursor = await connection.execute("SELECT current_user")
             row = await cursor.fetchone()

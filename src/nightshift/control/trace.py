@@ -206,9 +206,7 @@ class TraceWriter:
             self._file.write(event_to_line(event).encode("utf-8") + b"\n")
             self._file.flush()
         except OSError as error:
-            raise TraceMirrorError(
-                f"event {event.seq} is in the database but not in {self._path}: {error}"
-            ) from error
+            raise TraceMirrorError(f"event {event.seq} is in the database but not in {self._path}: {error}") from error
 
     def close(self) -> None:
         if self._file is not None:

@@ -86,10 +86,28 @@ def _check_http() -> bool:
     return ok
 
 
+def cmd_up_check_llm() -> int:
+    """Probe the provider with a few tiny live calls and report what streams. Needs a key; costs well under a cent."""
+    from nightshift.llm.smoke import run_probes
+
+    settings = settings_for("agent")
+    if not settings.llm_api_key:
+        print(
+            "up-check --llm needs a model key: put NS_LLM_API_KEY=gsk_... in the project .env (never in chat or git).",
+            file=sys.stderr,
+        )
+        return 2
+    print(f"probing {settings.llm_base_url} with {settings.planner_model} (a few tiny streamed calls) ...")
+    probes = asyncio.run(run_probes(settings))
+    for probe in probes:
+        print(f"{'ok  ' if probe.ok else 'NO  '}  {probe.name:22} {probe.detail}")
+    needed = {"json_mode_stream", "tool_call_stream"}
+    return 0 if all(p.ok for p in probes if p.name in needed) else 1
+
+
 def cmd_up_check(args: argparse.Namespace) -> int:
     if args.llm:
-        print("nightshift up-check --llm: not implemented yet (it arrives with the LLM client).", file=sys.stderr)
-        return EXIT_NOT_IMPLEMENTED
+        return cmd_up_check_llm()
     in_container = bool(os.environ.get("NS_DB_USER"))
     roles: Sequence[str]
     if args.role:
@@ -293,9 +311,7 @@ def build_parser() -> argparse.ArgumentParser:
     secrets.add_argument("--root", help="repository to scan (default: the current git repository)")
     secrets.set_defaults(func=cmd_check_secrets)
 
-    verify = sub.add_parser(
-        "verify-trace", help="check a run's hash chain and that the database and file copies match"
-    )
+    verify = sub.add_parser("verify-trace", help="check a run's hash chain and that the database and file copies match")
     verify.add_argument("run_id")
     verify.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
     verify.set_defaults(func=cmd_verify_trace)

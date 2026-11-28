@@ -43,10 +43,14 @@ class Rig:
             notices_dir=tmp_path / "notices",
             outbox_dir=tmp_path / "outbox",
             traces_dir=tmp_path / "traces",
+            soak_seconds=0.0,
         )
         self.tmp, self.connect = tmp_path, connect
         self.admin = connect("admin")
         self.agent = Agent(self.settings, connect("agent"), connect("agent"), clock=clock)
+
+    def process(self, path: Path) -> Outcome:
+        return asyncio.run(self.agent.process_file(path))
 
     def land(self, scenario: str, hour: datetime | None = None) -> Any:
         return inject(
@@ -62,7 +66,7 @@ class Rig:
         done = self.land(scenario, hour)
         for notice in done.notice_files:
             self.agent.process_notice(notice)
-        return self.agent.process_file(done.landing_files[0])
+        return self.process(done.landing_files[0])
 
     def events(self) -> list[TraceEvent]:
         return read_file_events(self.agent.trace.path)[0]
@@ -148,7 +152,7 @@ def test_times_100_ends_held_and_escalated_with_prod_untouched_and_no_amount_cha
     r = rig()
     before = r.prod()
     done = r.land("amount_times_100")
-    outcome = r.agent.process_file(done.landing_files[0])
+    outcome = r.process(done.landing_files[0])
     batch = outcome.batch_id
     assert outcome.result == "escalated" and batch is not None and outcome.incident_id
 
@@ -250,7 +254,7 @@ def test_a_bom_is_stripped_into_a_derived_copy_and_the_landed_file_is_untouched(
     r = rig()
     done = r.land("utf8_bom")
     landed_before = done.landing_files[0].read_bytes()
-    outcome = r.agent.process_file(done.landing_files[0])
+    outcome = r.process(done.landing_files[0])
     assert outcome.result == "published" and outcome.batch_id
     assert done.landing_files[0].read_bytes() == landed_before and landed_before.startswith(b"\xef\xbb\xbf")
     receipt = r.admin.execute(
@@ -278,7 +282,7 @@ def test_a_verifier_failure_before_publish_rolls_the_repair_back_and_prod_is_ide
         lambda *a, **k: Check("conservation", False, {"forced": True}),
     )
     done = r.land("duplicates_in_file")
-    outcome = r.agent.process_file(done.landing_files[0])
+    outcome = r.process(done.landing_files[0])
     batch = outcome.batch_id
     assert outcome.result == "escalated" and batch is not None
     assert r.prod() == before and r.count("SELECT count(*) FROM prod.orders WHERE batch_id = %s", batch) == 0
@@ -399,9 +403,9 @@ def test_every_report_sentence_cites_a_real_event_and_the_report_is_built_only_f
 def test_the_same_file_twice_is_skipped_and_does_nothing_new(rig: Callable[..., Rig]) -> None:
     r = rig()
     done = r.land("duplicates_in_file")
-    first = r.agent.process_file(done.landing_files[0])
+    first = r.process(done.landing_files[0])
     state = r.prod()
-    again = r.agent.process_file(done.landing_files[0])
+    again = r.process(done.landing_files[0])
     assert first.result == "published" and again.result == "skipped" and r.prod() == state
     r.finish()
 

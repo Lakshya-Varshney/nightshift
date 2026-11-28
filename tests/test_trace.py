@@ -51,7 +51,7 @@ def _write_run(connect: Connect, traces_dir: Path, events: int) -> str:
         for i in range(events):
             writer.append(
                 actor="auditor" if i % 2 else "ingest",
-                saw=f"batch {i} café 👩‍💻 \"quoted\" back\\slash",
+                saw=f'batch {i} café 👩‍💻 "quoted" back\\slash',
                 decided="continue" if i % 3 else "hold",
                 tool="profile_column" if i % 4 == 0 else None,
                 args={"batch_id": f"orders_{i:03d}", "ratio": 0.1 * i, "tiny": 1e-7, "big": 10**20 + i}
@@ -219,8 +219,15 @@ def test_an_extra_forged_line_at_the_end_is_caught(connect: Connect, tmp_path: P
     path = trace_path(tmp_path, run_id)
     events, _ = read_file_events(path)
     extra = TraceEvent.seal(
-        id=f"{run_id}:6", run_id=run_id, seq=6, ts=T0, actor="executor", saw="x", decided="delete prod",
-        outcome="ok", prev_hash=events[-1].hash,
+        id=f"{run_id}:6",
+        run_id=run_id,
+        seq=6,
+        ts=T0,
+        actor="executor",
+        saw="x",
+        decided="delete prod",
+        outcome="ok",
+        prev_hash=events[-1].hash,
     )
     with path.open("ab") as handle:
         handle.write(event_to_line(extra).encode("utf-8") + b"\n")
@@ -280,8 +287,15 @@ def _chain(n: int, run_id: str = "run-x") -> list[TraceEvent]:
     prev = GENESIS_HASH
     for seq in range(n):
         event = TraceEvent.seal(
-            id=f"{run_id}:{seq}", run_id=run_id, seq=seq, ts=T0, actor="ingest", saw="s", decided="d",
-            outcome="ok", prev_hash=prev,
+            id=f"{run_id}:{seq}",
+            run_id=run_id,
+            seq=seq,
+            ts=T0,
+            actor="ingest",
+            saw="s",
+            decided="d",
+            outcome="ok",
+            prev_hash=prev,
         )
         events.append(event)
         prev = event.hash

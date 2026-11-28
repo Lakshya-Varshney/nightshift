@@ -21,8 +21,16 @@ def codes_for(tmp_path: Path, source: str) -> set[str]:
     snippet.write_text(source, encoding="utf-8")
     done = subprocess.run(  # noqa: S603
         [
-            sys.executable, "-m", "ruff", "check", "--no-cache", "--output-format", "json",
-            "--config", str(ROOT / "pyproject.toml"), str(snippet),
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--no-cache",
+            "--output-format",
+            "json",
+            "--config",
+            str(ROOT / "pyproject.toml"),
+            str(snippet),
         ],
         capture_output=True,
         text=True,

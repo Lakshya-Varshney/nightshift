@@ -355,29 +355,50 @@ def _run_map_column(ctx: ActionContext, args: MapColumnArgs) -> dict[str, Any]:
     return {"batch_id": args.batch_id, "from_col": key, "to_col": args.to_col, "rows_mapped": done.rowcount}
 
 
+def failing_cast_rows(connection: psycopg.Connection, batch_id: str, column: str, target_type: str) -> list[int]:
+    """Rows whose value does not parse strictly as the catalog type. A null is a null problem, not a cast problem."""
+    rows = connection.execute(
+        sql.SQL("SELECT row_num, {} FROM staging.order_rows WHERE batch_id = %s ORDER BY row_num").format(
+            sql.Identifier(column)
+        ),
+        (batch_id,),
+    ).fetchall()
+    failing: list[int] = []
+    for row_num, value in rows:
+        if is_null(value):
+            continue
+        parsed = parse_number(value) if target_type == "numeric" else structure.parse_timestamp(value)
+        if parsed is None:
+            failing.append(row_num)
+    return failing
+
+
+def estimate_rows(connection: psycopg.Connection, action: str, args: dict[str, Any]) -> int:
+    """How many rows a step would move to quarantine, for the gate's blast-radius rule. 0 for anything else."""
+    spec = REGISTRY.get(action)
+    if spec is None:
+        return 0
+    try:
+        model = spec.args_model.model_validate(args)
+        if action == "quarantine_rows":
+            row = _one(connection, "SELECT row_count FROM staging.findings WHERE finding_id = %s", (model.finding_id,))
+            return int(row[0]) if row else 0
+        if action == "dedupe_batch" and model.key_columns:
+            return len(exact_duplicate_rows(connection, model.batch_id, list(model.key_columns)))
+        if action == "cast_column":
+            return len(failing_cast_rows(connection, model.batch_id, model.column, model.target_type))
+    except (ValueError, psycopg.Error):
+        return 0
+    return 0
+
+
 def _run_cast_column(ctx: ActionContext, args: CastColumnArgs) -> dict[str, Any]:
     from nightshift.pipeline.schema import FEED_COLUMNS
 
     spec = next(c for c in FEED_COLUMNS if c.name == args.column)
     if spec.data_type != args.target_type:
         raise ActionError(f"{args.column} is {spec.data_type} in the catalog, not {args.target_type}")
-    failing: list[int] = []
-    rows = ctx.connection.execute(
-        sql.SQL("SELECT row_num, {} FROM staging.order_rows WHERE batch_id = %s ORDER BY row_num").format(
-            sql.Identifier(args.column)
-        ),
-        (args.batch_id,),
-    ).fetchall()
-    for row_num, value in rows:
-        if is_null(value):
-            continue  # a null is a null problem, not a cast problem, and is never filled in
-        ok = (
-            parse_number(value) is not None
-            if args.target_type == "numeric"
-            else structure.parse_timestamp(value) is not None
-        )
-        if not ok:
-            failing.append(row_num)
+    failing = failing_cast_rows(ctx.connection, args.batch_id, args.column, args.target_type)
     moved = _move_to_quarantine(ctx, args.batch_id, failing, "type_cast_failure", None)
     return {"batch_id": args.batch_id, "column": args.column, "rows_quarantined": moved}
 

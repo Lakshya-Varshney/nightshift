@@ -23,8 +23,10 @@ empty for a file that was held at intake.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -219,6 +221,72 @@ def verify_published(
         args={"batch_id": batch_id},
         result={"passed": ok, **check.detail},
         outcome="ok" if ok else "denied",
+        incident_id=incident_id,
+    )
+    return check
+
+
+async def run_soak(
+    connection: psycopg.Connection,
+    trace: TraceWriter,
+    batch_id: str,
+    incident_id: str | None,
+    seconds: float,
+    *,
+    landed: Path | None = None,
+    sleep: Any = asyncio.sleep,
+    interval: float = 1.0,
+) -> Check:
+    """Watch a verified batch for `seconds` before it may publish (CLAUDE.md section 9, rule 5).
+
+    Every publish here feeds daily_revenue, which is critical, so none skips this. Each round re-reads the database
+    and the landed bytes: the kill and automation switches are still as they were, the batch's staged rows still have
+    exactly the fingerprint the verification recorded (nothing was edited after it passed), rows and amounts still
+    add up to the raw file, the grain still holds and the raw file is unchanged. Any round that fails fails the soak.
+    The result is written to staging.soak_state, which the gate reads."""
+    verification = connection.execute(
+        "SELECT staging_fingerprint, passed FROM control.verifications WHERE batch_id = %s AND NOT consumed"
+        " ORDER BY verification_id DESC LIMIT 1",
+        (batch_id,),
+    ).fetchone()
+    content, _ = _receipt(connection, batch_id)
+    raw_rows, raw_sum = raw_file_totals(content)
+    rounds = max(1, math.ceil(seconds / interval)) if seconds > 0 else 1
+    pause = seconds / rounds if seconds > 0 else 0.0
+    outcomes: list[dict[str, Any]] = []
+    for index in range(rounds):
+        if index:
+            await sleep(pause)
+        flags = dict(connection.execute("SELECT name, value FROM control.flags").fetchall())
+        fingerprint = connection.execute("SELECT prod.staging_fingerprint(%s)", (batch_id,)).fetchone()
+        round_checks = {
+            "switches_unchanged": flags.get("kill_switch", "off") == "off" and flags.get("automation", "on") == "on",
+            "verification_still_valid": verification is not None and bool(verification[1]),
+            "staging_fingerprint_unchanged": verification is not None
+            and fingerprint is not None
+            and fingerprint[0] == verification[0],
+            "conservation": check_conservation(connection, batch_id, raw_rows, raw_sum).passed,
+            "grain": check_grain(connection, batch_id).passed,
+            "raw_unchanged": check_raw_unchanged(connection, batch_id, landed).passed,
+        }
+        outcomes.append(round_checks)
+    passed = all(all(r.values()) for r in outcomes)
+    failed = sorted({name for r in outcomes for name, ok in r.items() if not ok})
+    connection.execute(
+        "INSERT INTO staging.soak_state (batch_id, passed, seconds, details) VALUES (%s, %s, %s, %s::jsonb)"
+        " ON CONFLICT (batch_id) DO UPDATE SET passed = EXCLUDED.passed, seconds = EXCLUDED.seconds,"
+        " details = EXCLUDED.details, completed_at = now()",
+        (batch_id, passed, seconds, json.dumps({"rounds": rounds, "failed": failed})),
+    )
+    check = Check("soak", passed, {"seconds": seconds, "rounds": rounds, "failed_checks": failed})
+    trace.append(
+        actor="verifier",
+        saw=f"{batch_id} was watched for {seconds} seconds ({rounds} round(s)) before publishing",
+        decided="the soak passed" if passed else f"the soak failed: {', '.join(failed)}",
+        tool="soak",
+        args={"batch_id": batch_id},
+        result={"passed": passed, **check.detail},
+        outcome="ok" if passed else "denied",
         incident_id=incident_id,
     )
     return check

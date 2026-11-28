@@ -22,9 +22,7 @@ ALLOW_MARKER = "check-secrets: allow"
 MAX_FILE_BYTES = 1_000_000
 
 _CANARY = re.compile(r"AGW-CANARY-[0-9A-Z]{4}")
-_PLACEHOLDER = re.compile(
-    r"(?i)(change.?me|your[-_ ]|example|placeholder|dummy|not[-_]a[-_]real|x{4,}|\.{3}|<|>)"
-)
+_PLACEHOLDER = re.compile(r"(?i)(change.?me|your[-_ ]|example|placeholder|dummy|not[-_]a[-_]real|x{4,}|\.{3}|<|>)")
 
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -106,9 +104,7 @@ def _env_secret_values(root: Path) -> set[str]:
     defaults = set(parse_dotenv(example.read_text(encoding="utf-8")).values()) if example.is_file() else set()
     values = parse_dotenv(env_file.read_text(encoding="utf-8"))
     return {
-        value
-        for key, value in values.items()
-        if _SECRET_NAME.search(key) and len(value) >= 8 and value not in defaults
+        value for key, value in values.items() if _SECRET_NAME.search(key) and len(value) >= 8 and value not in defaults
     }
 
 

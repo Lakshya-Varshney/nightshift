@@ -13,8 +13,17 @@ def test_every_stub_says_so_and_exits_with_status_three(command: str, capsys: py
 
 def test_all_commands_in_the_brief_exist() -> None:
     wanted = {
-        "up-check", "seed", "chaos", "run", "kill", "unkill",
-        "verify-trace", "traps", "scoreboard", "report", "check-secrets",
+        "up-check",
+        "seed",
+        "chaos",
+        "run",
+        "kill",
+        "unkill",
+        "verify-trace",
+        "traps",
+        "scoreboard",
+        "report",
+        "check-secrets",
     }
     parser = build_parser()
     choices = next(a.choices for a in parser._actions if hasattr(a, "choices") and a.choices)  # noqa: SLF001
@@ -26,8 +35,13 @@ def test_stubs_accept_the_arguments_their_real_versions_will_take() -> None:
     assert main(["unkill", "--reason", "demo"]) == EXIT_NOT_IMPLEMENTED
 
 
-def test_up_check_llm_is_honest_about_not_existing_yet() -> None:
-    assert main(["up-check", "--llm"]) == EXIT_NOT_IMPLEMENTED
+def test_up_check_llm_without_a_key_says_how_to_add_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("NS_LLM_API_KEY", "")
+    monkeypatch.setenv("NS_LLM_BASE_URL", "http://localhost:1/v1")  # not Groq, so no fallback key is picked up
+    assert main(["up-check", "--llm"]) == 2
+    assert "NS_LLM_API_KEY" in capsys.readouterr().err
 
 
 def test_an_unknown_command_is_an_argparse_error() -> None:

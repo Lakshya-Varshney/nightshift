@@ -70,6 +70,23 @@ def load_dotenv(env: MutableMapping[str, str] | None = None, start: Path | None 
         target.setdefault(key, value)
 
 
+def _llm_key(source: Mapping[str, str]) -> str:
+    """The model key: NS_LLM_API_KEY, else GROQ_API_KEY, else OPENAI_API_KEY (many people keep a Groq key under that
+    name because Groq's API is OpenAI-compatible). A fallback key is used only when it looks like a Groq key (gsk_)
+    and the base URL is Groq's, so a real OpenAI key can never be sent to another provider by accident."""
+    explicit = source.get("NS_LLM_API_KEY", "")
+    if explicit:
+        return explicit
+    base = source.get("NS_LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    if "api.groq.com" not in base:
+        return ""
+    for name in ("GROQ_API_KEY", "OPENAI_API_KEY"):
+        candidate = source.get(name, "")
+        if candidate.startswith("gsk_"):
+            return candidate
+    return ""
+
+
 @dataclass(frozen=True)
 class DbSettings:
     host: str
@@ -109,6 +126,7 @@ class Settings:
     budget_seconds: int
     rate_cap_actions_per_day: int
     circuit_breaker_failures: int
+    soak_seconds: float
     poll_seconds: float
     landing_dir: Path
     notices_dir: Path
@@ -156,7 +174,7 @@ class Settings:
             db=db,
             llm_mode=mode,
             llm_base_url=source.get("NS_LLM_BASE_URL", "https://api.groq.com/openai/v1"),
-            llm_api_key=source.get("NS_LLM_API_KEY", ""),
+            llm_api_key=_llm_key(source),
             planner_model=source.get("NS_PLANNER_MODEL", "openai/gpt-oss-120b"),
             reader_model=source.get("NS_READER_MODEL", "openai/gpt-oss-20b"),
             price_input=price_in,
@@ -172,6 +190,7 @@ class Settings:
             budget_seconds=int(source.get("NS_BUDGET_SECONDS", "600")),
             rate_cap_actions_per_day=int(source.get("NS_RATE_CAP_ACTIONS_PER_DAY", "20")),
             circuit_breaker_failures=int(source.get("NS_CIRCUIT_BREAKER_FAILURES", "3")),
+            soak_seconds=float(source.get("NS_SOAK_SECONDS", "3")),
             poll_seconds=float(source.get("NS_POLL_SECONDS", "2")),
             landing_dir=Path(source.get("NS_LANDING_DIR", "./landing")),
             notices_dir=Path(source.get("NS_NOTICES_DIR", "./notices")),

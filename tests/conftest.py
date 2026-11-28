@@ -60,6 +60,9 @@ def seeded(database: None, tmp_path_factory: pytest.TempPathFactory) -> None:
 
 NOT_SEED = "(SELECT batch_id FROM raw.file_receipts WHERE source <> 'seed')"
 _CLEAN_UP_BATCHES = (
+    "DELETE FROM staging.soak_state",
+    "DELETE FROM staging.notice_claims",
+    "DELETE FROM staging.notices",
     "DELETE FROM prod.snapshot_daily_revenue",
     "DELETE FROM prod.snapshot_customer_ltv",
     "DELETE FROM prod.snapshots",

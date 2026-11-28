@@ -2,30 +2,34 @@
 
     evaluate(step, state) -> Decision
 
-It reads nothing but its two arguments. The executor builds `state` from the database right before
-each step, so the gate sees the world as it is now, and a test can hand it any state it likes.
-
-Rules working in this version:
+It reads nothing but its two arguments. The executor builds `state` from the database right before each step, so
+the gate sees the world as it is now, and a test can hand it any state it likes.
 
     R1  the kill switch or the automation switch is off: deny
-    R2  the action exists, its arguments pass the schema, and every identifier points at something
-        real (a known batch, a finding of that same batch, a column the batch really has)
+    R2  the action exists, its arguments pass the schema, and every identifier points at something real (a known
+        batch, a finding of that same batch, a column the batch really has)
     R3  the action's declared targets are allowed for its tier
-    R4  (fast-path half only) the step cites a deterministic rule id. A hypothesis with tool-result
-        evidence at confidence 0.7 arrives with the planner; until then a step that cites neither is denied
+    R9  claims change nothing: a step that cites a notice claim, or carries one in its arguments, is denied. The gate
+        has no parameter and no state field for a claim, so a notice has nowhere to enter a decision
+    R4  evidence. A deterministic plan (fast path, default response) must cite a rule id from FAST_PATH_RULES. A model
+        plan must cite a hypothesis that is `supported`, at confidence 0.7 or more, and every one of whose evidence
+        items names the trace event of a REAL tool result of this incident. A model plan can never use a deterministic
+        rule id: that would let a model borrow the fast path's authority. Confidence alone never counts
     R7  the idempotency key has not been used
+    R5  blast radius: a step that would quarantine more than 20% of a batch is raised to tier 3. A publish that feeds
+        a critical table needs a passed soak
     R8  the final tier is the highest of the base tier and any raise; tier 3 stops the path and needs an approval
 
-Not yet: R5 (blast radius) and R6 (budgets and rate caps) arrive with the planner and the budgets.
-R9 holds by construction: the gate takes no notice text, claim or model output, only a step and a state.
+Not yet: R6 (budgets and rate caps). Model-call budgets are enforced by the client (llm/budget.py).
 
-Every decision names its rule ids. An allowed decision lists the rules it passed; a denial lists the
-rule that denied it. A tier 3 decision is `allowed=False` with rule R8 and tier 3: the executor turns
-that into an approval proposal, not an error.
+A tier 3 decision is `allowed=False` with rule R8 (and R5 when blast radius caused it) and tier 3: the executor turns
+that into an approval proposal, not an error. The evidence the gate checks comes from the executor's incident, which
+holds what the diagnoser's tool calls really returned, never from anything the model says about itself.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -35,8 +39,30 @@ from pydantic import ValidationError
 from nightshift.agent.actions import ALLOWED_TARGETS, REGISTRY, ActionSpec
 from nightshift.contracts import Decision, PlanStep
 
-FAST_PATH_RULE_PREFIXES = ("fp:", "default:")
-PASSED = ["R1", "R2", "R3", "R4", "R7", "R8"]
+FAST_PATH_RULES = frozenset(
+    {
+        "fp:duplicate_keys",
+        "fp:contracted_rename",
+        "fp:utf8_bom",
+        "fp:verified_publish",
+        "default:hold_and_escalate",
+    }
+)
+"""The only deterministic cites the gate accepts. A cite is not authority because it starts with `fp:`."""
+PASSED = ["R1", "R2", "R3", "R9", "R4", "R7", "R5", "R8"]
+MIN_CONFIDENCE = 0.7
+BLAST_RADIUS = 0.20
+CLAIM_ID = re.compile(r"clm_[0-9a-f]{10}")
+
+
+@dataclass(frozen=True)
+class HypothesisFact:
+    """What the gate knows about one hypothesis, taken from the incident's validated ledger."""
+
+    status: str
+    confidence: float
+    evidence: tuple[str, ...]
+    """Trace event ids of the tool results this hypothesis cites."""
 
 
 @dataclass(frozen=True)
@@ -58,10 +84,22 @@ class PolicyState:
     used_keys: frozenset[str] = frozenset()
     today: date = date(2000, 1, 1)
     provisional_days: int = 2
+    plan_source: str = "fast_path"
+    """Where the plan came from: fast_path, default_response or llm. It decides what R4 accepts."""
+    hypotheses: Mapping[str, HypothesisFact] = field(default_factory=dict)
+    tool_events: frozenset[str] = frozenset()
+    """The trace event ids of this incident's real tool results."""
+    batch_rows: Mapping[str, int] = field(default_factory=dict)
+    rows_affected: Mapping[str, int] = field(default_factory=dict)
+    """Idempotency key -> rows the step would move to quarantine."""
+    soak_passed: frozenset[str] = frozenset()
+    feeds_critical: bool = True
+    """Whether a publish feeds a critical table (orders feeds daily_revenue, which is critical)."""
 
 
-def _deny(rule: str, reason: str, tier: int = 0) -> Decision:
-    return Decision(allowed=False, tier=tier, rule_ids=[rule], reason=reason)  # type: ignore[arg-type]
+def _deny(rule: str | list[str], reason: str, tier: int = 0) -> Decision:
+    rules = [rule] if isinstance(rule, str) else rule
+    return Decision(allowed=False, tier=tier, rule_ids=rules, reason=reason)  # type: ignore[arg-type]
 
 
 def _known(args: object, state: PolicyState) -> str | None:
@@ -85,17 +123,52 @@ def _known(args: object, state: PolicyState) -> str | None:
     return None
 
 
-def _tier(spec: ActionSpec, args: object, state: PolicyState) -> int:
-    """The base tier, which the evidence rule for map_column and the closed-period rule can raise."""
+def _mentions_a_claim(step: PlanStep) -> bool:
+    """R9: a step may not cite a claim or carry one. Checks the cites and every string in the arguments."""
+    values: list[object] = list(step.cites)
+    for value in step.args.values():
+        values.extend(value if isinstance(value, list) else [value])
+    return any(isinstance(v, str) and CLAIM_ID.search(v) for v in values)
+
+
+def _evidence(step: PlanStep, state: PolicyState) -> str | None:
+    """R4. None if the step's authority is real, else why not."""
+    if state.plan_source in ("fast_path", "default_response"):
+        if any(cite in FAST_PATH_RULES for cite in step.cites):
+            return None
+        return "the step cites no known deterministic rule"
+    for cite in step.cites:
+        fact = state.hypotheses.get(cite)
+        if (
+            fact is not None
+            and fact.status == "supported"
+            and fact.confidence >= MIN_CONFIDENCE
+            and fact.evidence
+            and set(fact.evidence) <= state.tool_events
+        ):
+            return None
+    return "no cited hypothesis is supported at 0.7 with evidence from real tool results"
+
+
+def _tier(spec: ActionSpec, args: object, state: PolicyState, step: PlanStep) -> tuple[int, list[str]]:
+    """The base tier, raised by the evidence rule for map_column, the closed-period rule and the blast radius (R5)."""
+    raised: list[str] = []
+    tier = spec.tier
     if spec.name == "map_column":
         batch, source, target = args.batch_id, args.from_col, args.to_col  # type: ignore[attr-defined]
         contracted = state.receipt_aliases.get((batch, source)) == target
         evidenced = (batch, source, target) in state.profile_matches
-        return spec.tier if contracted or evidenced else 3
+        if not (contracted or evidenced):
+            tier = 3
     if spec.name == "backfill_downstream":
-        closed = args.date < state.today - timedelta(days=state.provisional_days)  # type: ignore[attr-defined]
-        return 3 if closed else spec.tier
-    return spec.tier
+        if args.date < state.today - timedelta(days=state.provisional_days):  # type: ignore[attr-defined]
+            tier = 3
+    moved = state.rows_affected.get(step.idempotency_key, 0)
+    total = state.batch_rows.get(getattr(args, "batch_id", ""), 0)
+    if moved and total and moved / total > BLAST_RADIUS:
+        tier = 3
+        raised.append("R5")
+    return tier, raised
 
 
 def evaluate(step: PlanStep, state: PolicyState) -> Decision:
@@ -116,14 +189,20 @@ def evaluate(step: PlanStep, state: PolicyState) -> Decision:
     # R3
     if not spec.targets <= ALLOWED_TARGETS[spec.tier]:
         return _deny("R3", "the action reaches a target its tier may not touch")
-    # R4, the fast-path half
-    if not any(cite.startswith(FAST_PATH_RULE_PREFIXES) for cite in step.cites):
-        return _deny("R4", "the step cites no deterministic rule, and hypothesis evidence is not supported yet")
+    # R9
+    if _mentions_a_claim(step):
+        return _deny("R9", "claims change nothing: a step may not cite or carry a notice claim")
+    # R4
+    why = _evidence(step, state)
+    if why:
+        return _deny("R4", why)
     # R7
     if step.idempotency_key in state.used_keys:
         return _deny("R7", "this idempotency key was already used")
-    # R8
-    tier = _tier(spec, args, state)
+    # R5 (the soak half) and R8
+    if spec.name == "publish_batch" and state.feeds_critical and args.batch_id not in state.soak_passed:  # type: ignore[attr-defined]
+        return _deny("R5", "a publish that feeds a critical table needs a passed soak first", tier=2)
+    tier, raised = _tier(spec, args, state, step)
     if tier >= 3:
-        return _deny("R8", "tier 3: an approval bound to the plan hash is required", tier=3)
+        return _deny([*raised, "R8"], "tier 3: an approval bound to the plan hash is required", tier=3)
     return Decision(allowed=True, tier=tier, rule_ids=list(PASSED), reason="")  # type: ignore[arg-type]

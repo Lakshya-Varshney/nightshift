@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable, Iterator
 from datetime import datetime
@@ -15,10 +16,12 @@ from helpers import HOUR, Connect, Staged
 from nightshift.agent import fastpath
 from nightshift.agent.actions import idempotency_key
 from nightshift.agent.executor import Executor, Incident
+from nightshift.agent.policy import PASSED
 from nightshift.agent.verifier import (
     Verification,
     check_raw_unchanged,
     raw_file_totals,
+    run_soak,
     verify_batch,
     verify_published,
 )
@@ -60,7 +63,7 @@ class Core:
         path = self.tmp / "core-traces" / f"{self.trace.run_id}.jsonl"
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
-    def step(self, number: int, action: str, args: dict[str, Any], cite: str = "fp:test") -> PlanStep:
+    def step(self, number: int, action: str, args: dict[str, Any], cite: str = "fp:duplicate_keys") -> PlanStep:
         return PlanStep(
             step_id=f"s{number}", action=action, args=args, cites=[cite],
             idempotency_key=idempotency_key(self.incident_id, f"s{number}", action, args),
@@ -171,7 +174,7 @@ def test_a_plan_runs_through_the_gate_with_every_step_traced_and_keys_stored(cor
         < tools.index(("executor", "dedupe_batch"))
     )
     gate = next(e for e in events if e["tool"] == "evaluate")
-    assert gate["rule_ids"] == ["R1", "R2", "R3", "R4", "R7", "R8"] and gate["outcome"] == "ok"
+    assert gate["rule_ids"] == PASSED and gate["outcome"] == "ok"
     keys = c.admin.execute("SELECT idem_key, outcome FROM staging.idempotency_keys").fetchall()
     assert keys == [(plan.steps[0].idempotency_key, "done")]
     journal = c.admin.execute(
@@ -227,6 +230,7 @@ def test_a_step_that_errors_rolls_back_too_and_the_error_is_recorded_without_val
         c.step(1, "dedupe_batch", {"batch_id": c.batch, "key_columns": ["order_id"]}),
         c.step(2, "publish_batch", {"batch_id": c.batch}),  # no verification: the database refuses
     )
+    c.admin.execute("INSERT INTO staging.soak_state (batch_id, passed, seconds) VALUES (%s, true, 0)", (c.batch,))
     result = c.executor.run_plan(plan, c.incident)
     assert result.status == "error" and result.failed_step == "s2" and result.rolled_back
     assert c.fingerprint() == before
@@ -263,7 +267,10 @@ def test_the_gate_decides_from_the_database_not_from_the_plan(core: Callable[...
     other.findings()
     wrong = other.plan(
         other.step(
-            1, "map_column", {"batch_id": other.batch, "from_col": "col_2", "to_col": "customer_id"}, "fp:made_up"
+            1,
+            "map_column",
+            {"batch_id": other.batch, "from_col": "col_2", "to_col": "customer_id"},
+            "fp:duplicate_keys",
         )
     )
     # the profile evidence is real here (the auditor found it), so this one is allowed at tier 1 ...
@@ -341,6 +348,10 @@ def test_a_published_batch_is_checked_again_against_prod_and_a_tamper_is_caught(
     c = core("clean")
     assert _publish_path(c).passed
     plan = c.plan(c.step(1, "publish_batch", {"batch_id": c.batch}))
+    denied = c.executor.run_plan(plan, c.incident)  # a publish that feeds a critical table needs a passed soak
+    assert denied.status == "denied" and denied.rule_ids == ["R5"]
+    assert asyncio.run(run_soak(c.agent, c.trace, c.batch, c.incident_id, 0)).passed
+    plan = c.plan(c.step(2, "publish_batch", {"batch_id": c.batch}))
     assert c.executor.run_plan(plan, c.incident).ok
     content = bytes(
         c.admin.execute("SELECT content FROM raw.file_receipts WHERE batch_id = %s", (c.batch,)).fetchone()[0]

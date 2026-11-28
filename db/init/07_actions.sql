@@ -467,5 +467,7 @@ GRANT EXECUTE ON FUNCTION
     prod.restore_snapshot(text),
     prod.backfill_downstream(text, date)
 TO ns_agent;
+-- Read-only: the soak re-reads a batch's staging fingerprint to prove nothing changed after verification.
+GRANT EXECUTE ON FUNCTION prod.staging_fingerprint(text) TO ns_agent;
 -- The control plane rolls back and runs approved backfills of closed periods. It never publishes.
 GRANT EXECUTE ON FUNCTION prod.restore_snapshot(text), prod.backfill_downstream(text, date) TO ns_control;

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -36,7 +36,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from nightshift.agent import fastpath
 from nightshift.agent.actions import idempotency_key
 from nightshift.agent.executor import Executor, Incident
-from nightshift.agent.verifier import verify_batch, verify_published
+from nightshift.agent.verifier import run_soak, verify_batch, verify_published
 from nightshift.audit.checks import audit_arrival, audit_batch
 from nightshift.audit.findings import AuditResult
 from nightshift.config import Settings
@@ -72,6 +72,7 @@ class Agent:
         clock: Callable[[], datetime] | None = None,
         outbox_dir: Path | None = None,
         reports_dir: Path | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self.settings = settings
         self.work = work
@@ -80,13 +81,14 @@ class Agent:
         self.outbox_dir = outbox_dir or settings.outbox_dir
         self.reports_dir = reports_dir or settings.traces_dir / "reports"
         self.executor = Executor(work, self.trace, self.outbox_dir, clock=self.clock)
+        self.sleep = sleep
 
     def close(self) -> None:
         self.trace.close()
 
     # ------------------------------------------------------------ a file lands
 
-    def process_file(self, path: Path) -> Outcome:
+    async def process_file(self, path: Path) -> Outcome:
         ingested = ingest_file(self.work, self.trace, path, clock=self.clock)
         if ingested.status == "skipped":
             return Outcome(ingested.batch_id, None, "skipped", note="this exact file was already ingested")
@@ -94,7 +96,7 @@ class Agent:
         audit = audit_batch(self.work, batch, trace=self.trace)
         if not audit.findings:
             incident = Incident(self._incident_id(batch), batch, recorded=False)
-            return self._verify_and_publish(incident, path, audit)
+            return await self._verify_and_publish(incident, path, audit)
 
         incident = self._open_incident(batch, "file", audit)
         plan = fastpath.propose(self.work, batch, incident.incident_id, audit.findings)
@@ -104,11 +106,11 @@ class Agent:
         self._trace_plan(incident, plan, matched=True)
         if not self.executor.run_plan(plan, incident).ok:
             return self._respond_by_default(incident, path, "the repair plan did not complete")
-        return self._verify_and_publish(incident, path, audit)
+        return await self._verify_and_publish(incident, path, audit)
 
     # ------------------------------------------------------------ verify, publish, or give up
 
-    def _verify_and_publish(self, incident: Incident, path: Path | None, audit: AuditResult) -> Outcome:
+    async def _verify_and_publish(self, incident: Incident, path: Path | None, audit: AuditResult) -> Outcome:
         batch = incident.batch_id
         assert batch is not None
         recorded_id = incident.incident_id if incident.recorded else None
@@ -117,6 +119,14 @@ class Agent:
             self._ensure_recorded(incident, audit)
             self.executor.rollback_incident(incident, reason="the verifier failed")
             return self._respond_by_default(incident, path, "verification failed")
+
+        soak = await run_soak(
+            self.work, self.trace, batch, recorded_id, self.settings.soak_seconds, landed=path, sleep=self.sleep
+        )
+        if not soak.passed:
+            self._ensure_recorded(incident, audit)
+            self.executor.rollback_incident(incident, reason="the soak failed")
+            return self._respond_by_default(incident, path, "the soak failed")
 
         publish = Plan.create(
             id=f"plan_{incident.incident_id}_publish",
@@ -331,7 +341,7 @@ async def run_agent(
             passes = 0
             while not stop.is_set():
                 for path in files.poll():
-                    outcome = agent.process_file(path)
+                    outcome = await agent.process_file(path)
                     announce(f"agent: {outcome.result:9} {outcome.batch_id} {outcome.note}".rstrip())
                 for path in notices.poll():
                     agent.process_notice(path)

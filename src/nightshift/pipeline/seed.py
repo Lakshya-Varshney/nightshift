@@ -42,6 +42,9 @@ from nightshift.pipeline.schema import (
 )
 
 RESET_TABLES = (
+    "staging.soak_state",
+    "staging.notice_claims",
+    "staging.notices",
     "prod.snapshot_daily_revenue",
     "prod.snapshot_customer_ltv",
     "prod.snapshots",

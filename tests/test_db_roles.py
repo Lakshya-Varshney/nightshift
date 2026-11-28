@@ -97,8 +97,13 @@ def test_catalog_says_the_agent_holds_only_select_on_prod(connect: Connect, tabl
         for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
     }
     assert held == {
-        "SELECT": True, "INSERT": False, "UPDATE": False, "DELETE": False,
-        "TRUNCATE": False, "REFERENCES": False, "TRIGGER": False,
+        "SELECT": True,
+        "INSERT": False,
+        "UPDATE": False,
+        "DELETE": False,
+        "TRUNCATE": False,
+        "REFERENCES": False,
+        "TRIGGER": False,
     }
     assert admin.execute(
         "SELECT has_table_privilege('ns_agent', %s, 'SELECT WITH GRANT OPTION')", (table,)
@@ -352,11 +357,15 @@ def test_control_can_revoke_login_and_terminate_an_agent_session(connect: Connec
 
 def test_no_function_in_prod_or_control_is_executable_by_public(connect: Connect) -> None:
     """Postgres runs functions for PUBLIC unless told otherwise. proacl NULL means the default, which is PUBLIC."""
-    rows = connect("admin").execute(
-        "SELECT n.nspname || '.' || p.proname, p.proacl IS NULL, coalesce(p.proacl::text, '') ~ '(^|[{,])=X/'"
-        " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
-        " WHERE n.nspname IN ('prod', 'control') AND p.proowner = (SELECT oid FROM pg_roles WHERE rolname = 'ns_admin')"
-    ).fetchall()
+    rows = (
+        connect("admin")
+        .execute(
+            "SELECT n.nspname || '.' || p.proname, p.proacl IS NULL, coalesce(p.proacl::text, '') ~ '(^|[{,])=X/'"
+            " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+            " WHERE n.nspname IN ('prod', 'control') AND p.proowner = (SELECT oid FROM pg_roles WHERE rolname = 'ns_admin')"
+        )
+        .fetchall()
+    )
     assert rows, "expected the definer functions to exist"
     open_to_public = [name for name, is_default, public_entry in rows if is_default or public_entry]
     assert open_to_public == []
