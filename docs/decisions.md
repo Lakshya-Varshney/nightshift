@@ -69,3 +69,11 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Why:** No other role may write prod, and seed stands in for fourteen days of earlier published batches. All-text rows let the auditor see every failure class, and no file text ever becomes an SQL identifier.
 - **Rubric lines:** Reliability, Engineering, Guardrails evidence.
 - **Given up:** Seed history is not produced by the real publish path. Baseline updates from clean publishes will need a `SECURITY DEFINER` function later, because the agent has only SELECT on `meta`.
+
+## D-009: Normalizer exceptions where the written rules contradict each other
+
+- **When:** 2026-11-28 (build phase 1).
+- **What:** `src/nightshift/intake/normalize.py` follows CLAUDE.md section 12a in order, with four decisions where the rules, taken literally, break legitimate text. (1) U+200D, U+200C and U+FE0F are kept only where they do work (between emoji, after an emoji base, between Indic letters, ZWNJ between Arabic-script letters, a well-formed subdivision-flag tag sequence) and are stripped and counted everywhere else. (2) Casefold means benign text cannot come back byte for byte, so "unchanged" is defined as: no attack signal, and output equal to NFKC then casefold of the input. (3) A base64 run must be 40 or more characters, not all hex, and mix upper and lower case, so SHA-256 digests and long lowercase slugs are not flagged. (4) A micro-unit prefix (a micro sign or Greek mu followed by one to three Latin letters) is exempt from mixed-script flagging, because NFKC itself turns the micro sign into a Greek mu.
+- **Why:** Without these, an emoji, a Hindi or Persian word, a checksum or "5 microseconds" would raise attack telemetry, and a benign notice (a rule the negative controls depend on) would be quarantined. Each exception is narrow, so a hidden message built from joiners or tag characters between ordinary letters is still removed.
+- **Rubric lines:** Reliability (negative controls), Safety (Guardrails evidence).
+- **Given up:** A hidden message can still ride in a well-formed flag tag sequence (at most 7 tag letters) or after an emoji base as a variation selector. Both carry almost nothing, and the reader has no tools.
