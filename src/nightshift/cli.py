@@ -26,7 +26,6 @@ HEARTBEAT_MAX_AGE_SECONDS = 30.0
 
 # command -> (help text, what will provide it)
 STUBS: dict[str, tuple[str, str]] = {
-    "seed": ("seed 14 days of clean history", "the data plane and seed phase"),
     "chaos": ("inject a failure scenario with ground truth", "the chaos generator"),
     "run": ("run the agent on one trigger, unattended", "the agent core"),
     "kill": ("stop everything: flag, cancel in-flight work, revoke the agent's login", "the kill switch"),
@@ -152,6 +151,27 @@ def cmd_verify_trace(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def cmd_seed(args: argparse.Namespace) -> int:
+    from nightshift.pipeline.seed import seed
+
+    if os.environ.get("NS_DB_USER"):
+        print("nightshift seed needs the admin role and runs on the host, not inside a service.", file=sys.stderr)
+        return 2
+    settings = Settings.for_host("admin")
+    traces_dir = Path(args.traces_dir) if args.traces_dir else settings.traces_dir
+    try:
+        with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
+            result = seed(connection, traces_dir)
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot log in as {settings.db.user}: {str(error).strip()}", file=sys.stderr)
+        return 2
+    print(
+        f"seeded {result.batches} batches, {result.orders} orders, {result.customers} customers "
+        f"(trace run {result.run_id})"
+    )
+    return 0
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -189,6 +209,10 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("run_id")
     verify.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
     verify.set_defaults(func=cmd_verify_trace)
+
+    seed_parser = sub.add_parser("seed", help="reset the sandbox and seed 14 days of clean history")
+    seed_parser.add_argument("--traces-dir", help="where to write the seed trace (default: NS_TRACES_DIR)")
+    seed_parser.set_defaults(func=cmd_seed)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(

@@ -61,3 +61,11 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Why:** Matches the pack's own instructions, keeps the scorer honest, and reports layer 0 openly instead of claiming defences we did not need. The differential check turns "the injection changed nothing" into a deterministic assertion.
 - **Rubric lines:** Reliability, Demo, honest-claims scoring.
 - **Given up:** Nothing. `.gitattributes` (`traps/pack/** -text`, `landing/** -text`) is added so Windows line-ending conversion cannot alter the pack's or a raw file's bytes.
+
+## D-008: Seed writes prod as ns_admin; raw and staging hold all-text rows
+
+- **When:** 2026-11-28 (build phase 1).
+- **What:** `nightshift seed` runs as `ns_admin` and writes prod directly (customers, 14 days of orders, daily revenue, LTV, `prod.batch_ledger`). `prod.publish_batch` stays disabled; it is not weakened to make seed work. Raw and staging rows are all text, with unknown headers kept as `extra->>'col_N'`, so a value such as `"$1,234.56"` loads and is flagged instead of failing the load. Raw keeps each file's exact bytes in `raw.file_receipts.content`, and the database refuses a receipt whose SHA-256 does not match its bytes.
+- **Why:** No other role may write prod, and seed stands in for fourteen days of earlier published batches. All-text rows let the auditor see every failure class, and no file text ever becomes an SQL identifier.
+- **Rubric lines:** Reliability, Engineering, Guardrails evidence.
+- **Given up:** Seed history is not produced by the real publish path. Baseline updates from clean publishes will need a `SECURITY DEFINER` function later, because the agent has only SELECT on `meta`.

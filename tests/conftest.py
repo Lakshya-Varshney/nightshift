@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -36,3 +37,15 @@ def connect() -> Callable[..., psycopg.Connection]:
     for connection in opened:
         if not connection.closed:
             connection.close()
+
+
+@pytest.fixture(scope="session")
+def seeded(database: None, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The ShopSmart history, seeded once per test session (and skipped if it is already there)."""
+    from nightshift.pipeline.seed import ensure_seeded
+
+    traces_dir: Path = tmp_path_factory.mktemp("seed-traces")
+    with psycopg.connect(
+        Settings.for_host("admin").db.conninfo(), connect_timeout=5, autocommit=True
+    ) as connection:
+        ensure_seeded(connection, traces_dir)

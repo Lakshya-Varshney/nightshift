@@ -16,7 +16,9 @@ CREATE TABLE prod.orders (
     shipping_amount numeric(12,2) NOT NULL DEFAULT 0,
     discount_amount numeric(12,2) NOT NULL DEFAULT 0,
     status          text          NOT NULL,
-    batch_id        text          NOT NULL
+    batch_id        text          NOT NULL,
+    -- Contracted additive column: upstream may add it at any time (meta.catalog.is_optional).
+    channel         text
 );
 
 -- criticality: critical, owner: finance
