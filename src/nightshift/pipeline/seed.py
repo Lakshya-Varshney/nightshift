@@ -20,6 +20,7 @@ from pathlib import Path
 
 import psycopg
 
+from nightshift.audit.baselines import learn_baselines
 from nightshift.control.trace import TraceWriter
 from nightshift.pipeline.generate import (
     arrival_time,
@@ -102,7 +103,9 @@ def is_seeded(connection: psycopg.Connection) -> bool:
     ledger = connection.execute("SELECT count(*) FROM prod.batch_ledger WHERE source = 'seed'").fetchone()
     customers = connection.execute("SELECT count(*) FROM prod.customers").fetchone()
     assert ledger is not None and customers is not None
-    return ledger[0] == HISTORY_HOURS and customers[0] > 0
+    baselines = connection.execute("SELECT count(*) FROM meta.baselines").fetchone()
+    assert baselines is not None
+    return ledger[0] == HISTORY_HOURS and customers[0] > 0 and baselines[0] > 0
 
 
 def _load_metadata(connection: psycopg.Connection) -> None:
@@ -248,19 +251,24 @@ def seed(connection: psycopg.Connection, traces_dir: Path) -> SeedResult:
             _load_metadata(connection)
             customers = _load_customers(connection)
             orders = _load_history(connection)
+            baseline_rows = learn_baselines(connection)
         trace.append(
             actor="seed",
             saw="history loaded through raw, staging and prod.orders",
             decided="seed complete",
             tool="seed",
-            result={"batches": HISTORY_HOURS, "orders": orders, "customers": customers},
+            result={"batches": HISTORY_HOURS, "orders": orders, "customers": customers, "baseline_rows": baseline_rows},
         )
         return SeedResult(trace.run_id, HISTORY_HOURS, orders, customers)
 
 
 def ensure_seeded(connection: psycopg.Connection, traces_dir: Path) -> bool:
-    """Seed only if the database does not already hold this history. True if it had to seed."""
+    """Seed only if the database does not already hold this history. True if it had to seed.
+
+    Baselines are derived from the published batches, so they are re-learned either way: cheap,
+    deterministic, and it keeps them in step with the code that measures them."""
     if is_seeded(connection):
+        learn_baselines(connection)
         return False
     seed(connection, traces_dir)
     return True
