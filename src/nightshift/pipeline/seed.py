@@ -42,6 +42,17 @@ from nightshift.pipeline.schema import (
 )
 
 RESET_TABLES = (
+    "prod.snapshot_daily_revenue",
+    "prod.snapshot_customer_ltv",
+    "prod.snapshots",
+    "control.verifications",
+    "quarantine.order_rows",
+    "staging.derived_files",
+    "staging.order_rows_backup",
+    "staging.undo_log",
+    "staging.idempotency_keys",
+    "staging.incidents",
+    "staging.stale_flags",
     "staging.finding_rows",
     "staging.findings",
     "staging.batch_state",

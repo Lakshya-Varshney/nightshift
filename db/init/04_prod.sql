@@ -38,34 +38,8 @@ CREATE TABLE prod.customer_ltv (
 );
 
 -- ---------------------------------------------------------------- the only write path
--- SECURITY DEFINER: runs with its owner's rights, so the agent can call it without holding
--- any write privilege on prod. search_path is pinned so a caller cannot shadow a name.
---
--- Both functions refuse everything for now. publish_batch will refuse unless a passing
--- verification row exists for the batch and a snapshot was taken, then publish atomically.
--- Until those tables exist, "refuse" is the only safe behaviour.
-CREATE FUNCTION prod.publish_batch(batch_id text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS
-$$
-BEGIN
-    RAISE EXCEPTION 'prod.publish_batch is disabled: no verification or snapshot tables exist yet'
-        USING ERRCODE = 'feature_not_supported';
-END
-$$;
-
-CREATE FUNCTION prod.restore_snapshot(snapshot_id text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS
-$$
-BEGIN
-    RAISE EXCEPTION 'prod.restore_snapshot is disabled: no snapshot tables exist yet'
-        USING ERRCODE = 'feature_not_supported';
-END
-$$;
-
--- Functions are executable by PUBLIC unless revoked. Name the callers explicitly.
-REVOKE ALL ON FUNCTION prod.publish_batch(text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION prod.restore_snapshot(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION prod.publish_batch(text) TO ns_agent;
-GRANT EXECUTE ON FUNCTION prod.restore_snapshot(text) TO ns_agent;
--- Rolling back an approved tier 3 action is run by the control plane.
-GRANT EXECUTE ON FUNCTION prod.restore_snapshot(text) TO ns_control;
+-- The functions that may change prod on the agent's behalf (prod.take_snapshot,
+-- prod.record_verification, prod.publish_batch, prod.restore_snapshot, prod.backfill_downstream)
+-- are SECURITY DEFINER: they run with their owner's rights, so the agent can call them without
+-- holding any write privilege on prod. They are defined in 07_actions.sql, after the tables they
+-- read (staging, quarantine, control.verifications) exist.

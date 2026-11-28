@@ -63,6 +63,10 @@ ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA staging GRANT SELECT ON TAB
 ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA quarantine GRANT ALL ON TABLES TO ns_agent;
 ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA quarantine
     GRANT SELECT, DELETE ON TABLES TO ns_control;
--- Any function added later is closed to PUBLIC until it is granted by name.
-ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA prod REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA control REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+-- Any function added later is closed to PUBLIC until it is granted by name. This must NOT say IN SCHEMA:
+-- Postgres executes functions for PUBLIC by default, and a schema-level REVOKE cannot take that global
+-- default away (it can only add to it), so the schema-level form silently did nothing. It is also
+-- spelled out per function in 07_actions.sql, and tests/test_db_roles.py checks the catalog.
+ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+-- The append-only trigger function predates the default above. Triggers fire without the caller holding EXECUTE.
+REVOKE ALL ON FUNCTION control.forbid_modification() FROM PUBLIC;

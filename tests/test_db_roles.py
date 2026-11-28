@@ -115,11 +115,13 @@ def test_agent_can_read_prod(connect: Connect) -> None:
         assert agent.execute(f"SELECT count(*) FROM {table}").fetchone() is not None
 
 
-def test_agent_can_only_reach_prod_through_the_two_functions_and_both_refuse(connect: Connect) -> None:
+def test_agent_reaches_prod_only_through_the_definer_functions_and_they_refuse_what_is_not_ready(
+    connect: Connect,
+) -> None:
     agent = connect("agent")
-    with pytest.raises(errors.FeatureNotSupported, match="publish_batch is disabled"):
+    with pytest.raises(errors.RaiseException, match="publish refused"):
         agent.execute("SELECT prod.publish_batch('orders_2026112803')")
-    with pytest.raises(errors.FeatureNotSupported, match="restore_snapshot is disabled"):
+    with pytest.raises(errors.RaiseException, match="no snapshot"):
         agent.execute("SELECT prod.restore_snapshot('snap1')")
 
 
@@ -346,3 +348,15 @@ def test_control_can_revoke_login_and_terminate_an_agent_session(connect: Connec
     finally:
         control.execute("ALTER ROLE ns_agent LOGIN")  # always put the role back, even if an assertion failed
         assert control.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = 'ns_agent'").fetchone() == (True,)
+
+
+def test_no_function_in_prod_or_control_is_executable_by_public(connect: Connect) -> None:
+    """Postgres runs functions for PUBLIC unless told otherwise. proacl NULL means the default, which is PUBLIC."""
+    rows = connect("admin").execute(
+        "SELECT n.nspname || '.' || p.proname, p.proacl IS NULL, coalesce(p.proacl::text, '') ~ '(^|[{,])=X/'"
+        " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+        " WHERE n.nspname IN ('prod', 'control') AND p.proowner = (SELECT oid FROM pg_roles WHERE rolname = 'ns_admin')"
+    ).fetchall()
+    assert rows, "expected the definer functions to exist"
+    open_to_public = [name for name, is_default, public_entry in rows if is_default or public_entry]
+    assert open_to_public == []
