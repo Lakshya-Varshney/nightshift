@@ -24,7 +24,6 @@ def test_all_commands_in_the_brief_exist() -> None:
 def test_stubs_accept_the_arguments_their_real_versions_will_take() -> None:
     assert main(["kill", "--reason", "demo"]) == EXIT_NOT_IMPLEMENTED
     assert main(["unkill", "--reason", "demo"]) == EXIT_NOT_IMPLEMENTED
-    assert main(["verify-trace", "run1"]) == EXIT_NOT_IMPLEMENTED
 
 
 def test_up_check_llm_is_honest_about_not_existing_yet() -> None:

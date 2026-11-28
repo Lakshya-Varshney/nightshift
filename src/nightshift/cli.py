@@ -31,7 +31,6 @@ STUBS: dict[str, tuple[str, str]] = {
     "run": ("run the agent on one trigger, unattended", "the agent core"),
     "kill": ("stop everything: flag, cancel in-flight work, revoke the agent's login", "the kill switch"),
     "unkill": ("resume after a kill (needs --reason)", "the kill switch"),
-    "verify-trace": ("check a run's hash chain and that database and file copies match", "the trace store"),
     "traps": ("run the Trap Pack and score it by what changed", "the Trap Pack runner"),
     "scoreboard": ("show scenario results", "the scoreboard"),
     "report": ("write an incident report from a trace", "the incident report"),
@@ -133,6 +132,26 @@ def cmd_check_secrets(args: argparse.Namespace) -> int:
     return run(Path(args.root) if args.root else _repo_root())
 
 
+def settings_for(role: str) -> Settings:
+    """Settings for this process: its own environment in a container, the local .env on a host."""
+    return Settings.from_env() if os.environ.get("NS_DB_USER") else Settings.for_host(_as_role(role))
+
+
+def cmd_verify_trace(args: argparse.Namespace) -> int:
+    from nightshift.control.trace import verify_run
+
+    settings = settings_for("control")
+    traces_dir = Path(args.traces_dir) if args.traces_dir else settings.traces_dir
+    try:
+        with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
+            report = verify_run(connection, traces_dir, args.run_id)
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot read the database as {settings.db.user}: {str(error).strip()}", file=sys.stderr)
+        return 2
+    print(report.summary())
+    return 0 if report.ok else 1
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -163,6 +182,13 @@ def build_parser() -> argparse.ArgumentParser:
     secrets = sub.add_parser("check-secrets", help="scan staged and tracked files for secrets")
     secrets.add_argument("--root", help="repository to scan (default: the current git repository)")
     secrets.set_defaults(func=cmd_check_secrets)
+
+    verify = sub.add_parser(
+        "verify-trace", help="check a run's hash chain and that the database and file copies match"
+    )
+    verify.add_argument("run_id")
+    verify.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
+    verify.set_defaults(func=cmd_verify_trace)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(
