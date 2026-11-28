@@ -35,6 +35,7 @@ from nightshift.pipeline.schema import (
     FEED_COLUMN_NAMES,
     FEED_SCHEMA,
     batch_stem,
+    hour_from_batch_id,
     hour_from_file_name,
 )
 
@@ -275,3 +276,43 @@ def _record_state(
         " data_rows = EXCLUDED.data_rows, header_roles = EXCLUDED.header_roles, updated_at = now()",
         (batch_id, status, issues, data_rows, json.dumps(header_roles_json(roles))),
     )
+
+
+@dataclass(frozen=True)
+class Restaged:
+    status: Literal["loaded", "held_at_intake"]
+    issues: tuple[str, ...]
+    rows: int
+    blocking: tuple[str, ...]
+
+
+def restage_from_content(connection: psycopg.Connection, batch_id: str, content: bytes) -> Restaged:
+    """Load a batch's staging rows from bytes (a derived copy of the landed file), by header name.
+
+    Staging only: raw is append-only evidence the agent cannot delete from, and the receipt keeps the
+    landed bytes. If the bytes still cannot be loaded nothing is changed."""
+    hour = hour_from_batch_id(batch_id)
+    inspection = structure.inspect_bytes(content)
+    issues = list(inspection.issues)
+    if hour is None:
+        issues.append(structure.UNRECOGNIZED_FILE)
+    blocking = tuple(code for code in issues if code in structure.BLOCKING)
+    if blocking:
+        return Restaged("held_at_intake", tuple(issues), 0, blocking)
+    roles = classify_headers(inspection.header, _catalog_names(connection), _aliases(connection))
+    positions = [r.position for r in roles if r.role == "catalog" and r.name == "order_ts"]
+    if positions and hour is not None:
+        outside, _ = structure.count_outside_hour((row[positions[0] - 1] for row in inspection.rows), hour)
+        if outside:
+            issues.append(structure.TIMESTAMPS_OUTSIDE_HOUR)
+    by_name = {r.name: r.position - 1 for r in roles if r.role == "catalog" and r.name}
+    extras = [(r.key, r.position - 1) for r in roles if r.role != "catalog"]
+    with connection.transaction():
+        connection.execute("DELETE FROM staging.order_rows WHERE batch_id = %s", (batch_id,))
+        copy_sql = f"COPY staging.order_rows ({STAGING_COLUMNS}) FROM STDIN"  # noqa: S608
+        with connection.cursor() as cursor, cursor.copy(copy_sql) as copy:
+            for row_num, row in enumerate(inspection.rows, start=1):
+                values = [row[by_name[name]] if name in by_name else None for name in FEED_COLUMN_NAMES]
+                copy.write_row((batch_id, row_num, *values, canonical_json({k: row[i] for k, i in extras})))
+        _record_state(connection, batch_id, "loaded", issues, len(inspection.rows), roles)
+    return Restaged("loaded", tuple(issues), len(inspection.rows), ())

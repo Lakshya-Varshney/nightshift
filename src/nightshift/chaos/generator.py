@@ -37,10 +37,14 @@ class Injection:
 
 
 def scenario_named(name: str) -> Scenario:
-    try:
+    """A scenario by exact name, or by a prefix that names exactly one (so `duplicates` is `duplicates_in_file`)."""
+    if name in SCENARIOS:
         return SCENARIOS[name]
-    except KeyError:
-        raise UnknownScenario(f"unknown scenario {name!r}; known: {', '.join(SCENARIOS)}") from None
+    matches = [key for key in SCENARIOS if key.startswith(name)] if name else []
+    if len(matches) == 1:
+        return SCENARIOS[matches[0]]
+    hint = f"; did you mean one of: {', '.join(matches)}" if matches else f"; known: {', '.join(SCENARIOS)}"
+    raise UnknownScenario(f"unknown scenario {name!r}{hint}")
 
 
 def _write_new(path: Path, content: bytes) -> None:

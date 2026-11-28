@@ -22,9 +22,7 @@ MAX_CONSECUTIVE_FAILURES = 3
 
 async def ping_database(settings: Settings) -> str:
     """Log in as the agent's role and return the role the server sees."""
-    connection = await psycopg.AsyncConnection.connect(
-        settings.db.conninfo(), connect_timeout=5, autocommit=True
-    )
+    connection = await psycopg.AsyncConnection.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True)
     async with connection:
         cursor = await connection.execute("SELECT current_user")
         row = await cursor.fetchone()

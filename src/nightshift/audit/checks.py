@@ -552,13 +552,19 @@ def audit_batch(
     if receipt is None:
         raise ValueError(f"no receipt for batch {batch_id!r}")
     inspection = structure.inspect_bytes(bytes(receipt[0]))
+    derived = connection.execute(
+        "SELECT content FROM staging.derived_files WHERE batch_id = %s ORDER BY id DESC LIMIT 1", (batch_id,)
+    ).fetchone()
+    # The landed bytes are never changed, so their hash is what stale-file detection uses. But once an action
+    # has made a derived copy (a BOM stripped), the file-level checks look at that copy: it is what gets loaded.
+    effective = structure.inspect_bytes(bytes(derived[0])) if derived else inspection
     state = connection.execute(
         "SELECT status, issues, header_roles FROM staging.batch_state WHERE batch_id = %s", (batch_id,)
     ).fetchone()
     status, state_issues, roles = (state[0], list(state[1]), dict(state[2])) if state else ("unknown", [], {})
     hour = hour_from_batch_id(batch_id)
 
-    drafts = _file_findings(batch_id, inspection, [i for i in state_issues if i == structure.UNRECOGNIZED_FILE])
+    drafts = _file_findings(batch_id, effective, [i for i in state_issues if i == structure.UNRECOGNIZED_FILE])
     stale = _stale_finding(connection, batch_id, inspection.sha256, inspection.data_rows)
     if stale:
         drafts.append(stale)

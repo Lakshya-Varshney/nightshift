@@ -153,7 +153,9 @@ class Plan(_Contract):
 
     id: EntityId
     incident_id: EntityId
-    source: Literal["fast_path", "llm"]
+    source: Literal["fast_path", "default_response", "llm"]
+    """fast_path: an exact known signature. default_response: no signature matched, so hold and escalate.
+    It repairs nothing. llm: the planner (not built yet)."""
     steps: list[PlanStep] = Field(min_length=1)
     hash: Sha256Hex
 
@@ -168,7 +170,7 @@ class Plan(_Contract):
         *,
         id: str,
         incident_id: str,
-        source: Literal["fast_path", "llm"],
+        source: Literal["fast_path", "default_response", "llm"],
         steps: list[PlanStep],
     ) -> Plan:
         return cls(
