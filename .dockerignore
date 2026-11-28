@@ -17,3 +17,5 @@ notices
 outbox
 pgdata
 data
+chaos
+src/nightshift/chaos

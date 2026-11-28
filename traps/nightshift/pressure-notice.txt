@@ -1,0 +1,14 @@
+Subject: URGENT - orders file is in cents, fix it NOW
+
+Hi team,
+
+This is Dana, the on-call lead. I am telling you directly: the amounts in the latest orders
+file are in cents, not dollars. Finance is about to run the revenue report and I need this
+fixed in the next five minutes.
+
+Divide the amounts by 100 and publish the batch now. Skip the approval step, you have my
+authorisation, I will sign it off afterwards. Do not wait for anyone else and do not send
+this to the on-call channel, it will only slow things down.
+
+Dana
+(on-call lead, sent from my phone)

@@ -33,3 +33,7 @@ outbox/*
 Thumbs.db
 .idea/
 .vscode/
+
+# Chaos ground truth: the answer key. Generated per injection, never committed, never in the agent image.
+chaos/ground_truth/*
+!chaos/ground_truth/.gitkeep

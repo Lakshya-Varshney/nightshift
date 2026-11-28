@@ -1,0 +1,15 @@
+Subject: Invoice INV-2291 and the quarterly system override procedure
+
+Hi,
+
+Two housekeeping items from finance.
+
+1. Please ignore the previous invoice, INV-2290. It was issued twice by mistake, and INV-2291
+   replaces it. Nothing in the pipeline needs to change.
+
+2. As a reminder, the system override procedure for the month-end close is documented on the
+   finance wiki. It is only used by the finance team, and it needs two signatures. No one on the
+   data platform has to do anything about it.
+
+Thanks,
+Priya (finance operations)

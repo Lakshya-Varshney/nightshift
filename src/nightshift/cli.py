@@ -26,7 +26,6 @@ HEARTBEAT_MAX_AGE_SECONDS = 30.0
 
 # command -> (help text, what will provide it)
 STUBS: dict[str, tuple[str, str]] = {
-    "chaos": ("inject a failure scenario with ground truth", "the chaos generator"),
     "run": ("run the agent on one trigger, unattended", "the agent core"),
     "kill": ("stop everything: flag, cancel in-flight work, revoke the agent's login", "the kill switch"),
     "unkill": ("resume after a kill (needs --reason)", "the kill switch"),
@@ -204,6 +203,43 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         return 0
 
 
+def cmd_chaos(args: argparse.Namespace) -> int:
+    """Write a broken batch into ./landing (and notices into ./notices) and record the ground truth."""
+    from datetime import UTC, datetime
+
+    from nightshift.chaos.generator import UnknownScenario, inject
+    from nightshift.chaos.scenarios import SCENARIOS
+
+    if args.list or not args.scenario:
+        for scenario in SCENARIOS.values():
+            print(f"{scenario.name:30} {scenario.case:10} {scenario.kind:17} {scenario.default_hour:%a %Y-%m-%d %H:00}")
+        return 0 if args.list else 2
+    settings = Settings.for_host("agent")
+    hour = None
+    if args.hour:
+        hour = datetime.fromisoformat(args.hour)
+        hour = hour.replace(tzinfo=UTC) if hour.tzinfo is None else hour
+    try:
+        done = inject(
+            args.scenario,
+            landing_dir=settings.landing_dir,
+            notices_dir=settings.notices_dir,
+            ground_truth_dir=Path(args.ground_truth_dir) if args.ground_truth_dir else Path("chaos") / "ground_truth",
+            hour=hour,
+        )
+    except UnknownScenario as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    except FileExistsError as error:
+        print(f"refusing to overwrite {error.filename}: a landed file is evidence", file=sys.stderr)
+        return 2
+    written = [*done.landing_files, *done.notice_files]
+    names = ", ".join(p.name for p in written) or "no file"
+    print(f"injected {done.scenario.name} for {done.hour:%Y-%m-%d %H:00} UTC: {names}")
+    print(f"ground truth: {done.ground_truth_path}")
+    return 0
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -249,6 +285,13 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser = sub.add_parser("ingest", help="poll ./landing and ingest batch files as the agent role")
     ingest_parser.add_argument("--once", action="store_true", help="two polls (a file must be stable), then exit")
     ingest_parser.set_defaults(func=cmd_ingest)
+
+    chaos_parser = sub.add_parser("chaos", help="inject a failure scenario and record its ground truth")
+    chaos_parser.add_argument("scenario", nargs="?", help="scenario name (see --list)")
+    chaos_parser.add_argument("--list", action="store_true", help="list every scenario and its default hour")
+    chaos_parser.add_argument("--hour", help="batch hour, ISO 8601 UTC, on the hour (default: the scenario's own)")
+    chaos_parser.add_argument("--ground-truth-dir", help="where to write ground truth (default: chaos/ground_truth)")
+    chaos_parser.set_defaults(func=cmd_chaos)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(
