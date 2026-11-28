@@ -49,6 +49,8 @@ from nightshift.pipeline.schema import batch_stem, hour_from_batch_id
 from nightshift.report.incident_report import build_report, validate_report
 
 Result = Literal["published", "escalated", "stopped", "skipped"]
+QUIET_FEED = timedelta(hours=1, minutes=15)
+"""How long after the last real arrival a silent feed starts to count as late (an hour, plus the minimum deadline)."""
 
 
 @dataclass(frozen=True)
@@ -266,16 +268,26 @@ class Agent:
         )  # fmt: skip
 
     def check_arrivals(self, now: datetime | None = None) -> Outcome | None:
-        """Is the hour after the latest landed batch overdue? If so, escalate once."""
+        """Is the hour after the latest landed batch overdue? If so, escalate once.
+
+        Two clocks are involved and both must say "late". The batch hours are labels in the data (the
+        sandbox calendar), and `received_at` is when a file really arrived. A feed that has simply been quiet
+        since the last file is not overdue: the real clock must have run past the last arrival by an hour plus
+        the minimum deadline, as well as past the label's own deadline (which audit_arrival checks)."""
         moment = now or self.clock()
-        hours = [
-            hour
-            for (batch,) in self.work.execute("SELECT batch_id FROM raw.file_receipts WHERE source = 'landing'")
+        landed = [
+            (hour, received)
+            for batch, received in self.work.execute(
+                "SELECT batch_id, received_at FROM raw.file_receipts WHERE source = 'landing'"
+            )
             if (hour := hour_from_batch_id(batch)) is not None
         ]
-        if not hours:
+        if not landed:
             return None
-        expected = max(hours) + timedelta(hours=1)
+        expected = max(hour for hour, _ in landed) + timedelta(hours=1)
+        last_arrival = max(received for _, received in landed)
+        if moment - last_arrival < QUIET_FEED:
+            return None
         stem = batch_stem(expected)
         if self.work.execute("SELECT 1 FROM staging.incidents WHERE batch_id = %s", (stem,)).fetchone():
             return None

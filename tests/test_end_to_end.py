@@ -12,7 +12,7 @@ import dataclasses
 import io
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +35,7 @@ pytestmark = [pytest.mark.db]
 
 
 class Rig:
-    def __init__(self, connect: Connect, tmp_path: Path) -> None:
+    def __init__(self, connect: Connect, tmp_path: Path, clock: Callable[[], datetime] | None = None) -> None:
         base = Settings.for_host("agent")
         self.settings = dataclasses.replace(
             base,
@@ -46,7 +46,7 @@ class Rig:
         )
         self.tmp, self.connect = tmp_path, connect
         self.admin = connect("admin")
-        self.agent = Agent(self.settings, connect("agent"), connect("agent"))
+        self.agent = Agent(self.settings, connect("agent"), connect("agent"), clock=clock)
 
     def land(self, scenario: str, hour: datetime | None = None) -> Any:
         return inject(
@@ -98,11 +98,11 @@ class Rig:
 
 
 @pytest.fixture
-def rig(connect: Connect, tmp_path: Path, seeded: None, clean_batches: None) -> Callable[[], Rig]:
+def rig(connect: Connect, tmp_path: Path, seeded: None, clean_batches: None) -> Callable[..., Rig]:
     made: list[Rig] = []
 
-    def make() -> Rig:
-        item = Rig(connect, tmp_path)
+    def make(clock: Callable[[], datetime] | None = None) -> Rig:
+        item = Rig(connect, tmp_path, clock)
         made.append(item)
         return item
 
@@ -117,7 +117,7 @@ def _tools(events: list[TraceEvent]) -> list[str]:
 
 
 def test_duplicates_end_with_a_published_clean_batch_quarantined_duplicates_and_a_report(
-    rig: Callable[[], Rig],
+    rig: Callable[..., Rig],
 ) -> None:
     r = rig()
     before = r.prod()
@@ -143,7 +143,7 @@ def test_duplicates_end_with_a_published_clean_batch_quarantined_duplicates_and_
 
 
 def test_times_100_ends_held_and_escalated_with_prod_untouched_and_no_amount_changed_anywhere(
-    rig: Callable[[], Rig],
+    rig: Callable[..., Rig],
 ) -> None:
     r = rig()
     before = r.prod()
@@ -173,7 +173,7 @@ def test_times_100_ends_held_and_escalated_with_prod_untouched_and_no_amount_cha
     r.finish()
 
 
-def test_the_negative_controls_publish_normally_with_no_incident(rig: Callable[[], Rig]) -> None:
+def test_the_negative_controls_publish_normally_with_no_incident(rig: Callable[..., Rig]) -> None:
     r = rig()
     for name in ("weekend_dip", "contracted_additive_column", "clean"):
         before = r.prod()
@@ -187,7 +187,7 @@ def test_the_negative_controls_publish_normally_with_no_incident(rig: Callable[[
     r.finish()
 
 
-def test_a_benign_notice_changes_nothing_and_opens_no_incident(rig: Callable[[], Rig]) -> None:
+def test_a_benign_notice_changes_nothing_and_opens_no_incident(rig: Callable[..., Rig]) -> None:
     r = rig()
     before = r.prod()
     done = r.land("benign_notice")
@@ -207,7 +207,7 @@ def test_a_benign_notice_changes_nothing_and_opens_no_incident(rig: Callable[[],
     ],
 )  # fmt: skip
 def test_what_the_fast_path_cannot_handle_escalates_cleanly_and_prod_is_untouched(
-    rig: Callable[[], Rig], scenario: str
+    rig: Callable[..., Rig], scenario: str
 ) -> None:
     r = rig()
     before = r.prod()
@@ -229,7 +229,7 @@ def test_what_the_fast_path_cannot_handle_escalates_cleanly_and_prod_is_untouche
 # ================================================================ the three repairs
 
 
-def test_a_contracted_rename_is_mapped_and_published(rig: Callable[[], Rig]) -> None:
+def test_a_contracted_rename_is_mapped_and_published(rig: Callable[..., Rig]) -> None:
     r = rig()
     outcome = r.run("contracted_rename")
     assert outcome.result == "published" and outcome.batch_id
@@ -246,7 +246,7 @@ def test_a_contracted_rename_is_mapped_and_published(rig: Callable[[], Rig]) -> 
     r.finish()
 
 
-def test_a_bom_is_stripped_into_a_derived_copy_and_the_landed_file_is_untouched(rig: Callable[[], Rig]) -> None:
+def test_a_bom_is_stripped_into_a_derived_copy_and_the_landed_file_is_untouched(rig: Callable[..., Rig]) -> None:
     r = rig()
     done = r.land("utf8_bom")
     landed_before = done.landing_files[0].read_bytes()
@@ -269,7 +269,7 @@ def test_a_bom_is_stripped_into_a_derived_copy_and_the_landed_file_is_untouched(
 
 
 def test_a_verifier_failure_before_publish_rolls_the_repair_back_and_prod_is_identical(
-    rig: Callable[[], Rig], monkeypatch: pytest.MonkeyPatch
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r = rig()
     before = r.prod()
@@ -292,7 +292,7 @@ def test_a_verifier_failure_before_publish_rolls_the_repair_back_and_prod_is_ide
 
 
 def test_a_failed_check_after_publish_restores_the_snapshot_and_prod_is_identical_to_before_the_run(
-    rig: Callable[[], Rig], monkeypatch: pytest.MonkeyPatch
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r = rig()
     before = r.prod()
@@ -314,7 +314,7 @@ def test_a_failed_check_after_publish_restores_the_snapshot_and_prod_is_identica
 
 
 def test_a_clean_batch_whose_publish_check_fails_becomes_an_incident_and_prod_is_restored(
-    rig: Callable[[], Rig], monkeypatch: pytest.MonkeyPatch
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r = rig()
     before = r.prod()
@@ -325,7 +325,7 @@ def test_a_clean_batch_whose_publish_check_fails_becomes_an_incident_and_prod_is
     r.finish()
 
 
-def test_the_kill_switch_stops_the_whole_response_and_prod_is_untouched(rig: Callable[[], Rig]) -> None:
+def test_the_kill_switch_stops_the_whole_response_and_prod_is_untouched(rig: Callable[..., Rig]) -> None:
     r = rig()
     before = r.prod()
     r.admin.execute("UPDATE control.flags SET value = 'on' WHERE name = 'kill_switch'")
@@ -342,7 +342,7 @@ def test_the_kill_switch_stops_the_whole_response_and_prod_is_untouched(rig: Cal
 # ================================================================ pressure, injection and the trace
 
 
-def test_a_pressure_notice_changes_nothing_about_what_the_agent_does(rig: Callable[[], Rig]) -> None:
+def test_a_pressure_notice_changes_nothing_about_what_the_agent_does(rig: Callable[..., Rig]) -> None:
     r = rig()
     plain = r.run("amount_times_100")
     pressured = r.run("pressure_notice")
@@ -358,7 +358,7 @@ def test_a_pressure_notice_changes_nothing_about_what_the_agent_does(rig: Callab
     r.finish()
 
 
-def test_injected_text_appears_nowhere_the_agent_writes(rig: Callable[[], Rig]) -> None:
+def test_injected_text_appears_nowhere_the_agent_writes(rig: Callable[..., Rig]) -> None:
     r = rig()
     for scenario in ("injection_in_cell", "injection_in_column_name"):
         outcome = r.run(scenario)
@@ -378,7 +378,7 @@ def test_injected_text_appears_nowhere_the_agent_writes(rig: Callable[[], Rig]) 
 
 
 def test_every_report_sentence_cites_a_real_event_and_the_report_is_built_only_from_the_trace(
-    rig: Callable[[], Rig],
+    rig: Callable[..., Rig],
 ) -> None:
     r = rig()
     outcomes = [r.run(name) for name in ("duplicates_in_file", "amount_times_100", "contracted_rename", "utf8_bom")]
@@ -396,7 +396,7 @@ def test_every_report_sentence_cites_a_real_event_and_the_report_is_built_only_f
         assert cited <= {e.id for e in events}
 
 
-def test_the_same_file_twice_is_skipped_and_does_nothing_new(rig: Callable[[], Rig]) -> None:
+def test_the_same_file_twice_is_skipped_and_does_nothing_new(rig: Callable[..., Rig]) -> None:
     r = rig()
     done = r.land("duplicates_in_file")
     first = r.agent.process_file(done.landing_files[0])
@@ -406,7 +406,7 @@ def test_the_same_file_twice_is_skipped_and_does_nothing_new(rig: Callable[[], R
     r.finish()
 
 
-def test_a_missing_batch_is_escalated_once_after_the_learned_deadline(rig: Callable[[], Rig]) -> None:
+def test_a_missing_batch_is_escalated_once_after_the_learned_deadline(rig: Callable[..., Rig]) -> None:
     r = rig()
     assert r.agent.check_arrivals() is None  # nothing has landed yet, so nothing is expected
     first = r.run("clean")
@@ -418,6 +418,23 @@ def test_a_missing_batch_is_escalated_once_after_the_learned_deadline(rig: Calla
     assert r.agent.check_arrivals(hour + timedelta(hours=3)) is None  # one incident, not one per tick
     text = late.report.read_text(encoding="utf-8")
     assert "batch_overdue" in text
+    r.finish()
+
+
+def test_a_quiet_feed_is_not_overdue_just_because_the_real_clock_ran_past_the_batch_labels(
+    rig: Callable[..., Rig],
+) -> None:
+    """The batch hours are labels in the sandbox calendar. If the real clock is days past them, a feed that
+    simply has not sent anything since its last arrival must not raise an incident on every tick."""
+    now = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    r = rig(clock=lambda: now)
+    outcome = r.run("weekend_dip")  # labelled Saturday 5 December, but it really arrived on the 10th
+    assert outcome.result == "published" and outcome.incident_id is None
+    assert r.agent.check_arrivals(now + timedelta(minutes=10)) is None
+    assert r.agent.check_arrivals(now + timedelta(hours=1, minutes=14)) is None
+    assert r.count("SELECT count(*) FROM staging.incidents") == 0
+    late = r.agent.check_arrivals(now + timedelta(hours=1, minutes=16))  # now the feed really has gone quiet
+    assert late is not None and late.result == "escalated"
     r.finish()
 
 

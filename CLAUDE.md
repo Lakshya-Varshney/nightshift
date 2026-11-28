@@ -120,12 +120,12 @@ Three Docker services:
   - SELECT on `prod` and `meta`;
   - full access on `staging` and `quarantine`;
   - INSERT only on `control.trace` and `control.journal`; SELECT on `control.flags`;
-  - EXECUTE on `prod.publish_batch(batch_id)` and `prod.restore_snapshot(snapshot_id)`;
+  - EXECUTE on the five definer functions `prod.take_snapshot`, `prod.record_verification`, `prod.publish_batch`, `prod.restore_snapshot` and `prod.backfill_downstream` (db/init/07_actions.sql), and SELECT only on `control.verifications`;
   - **no** DELETE, UPDATE, TRUNCATE, DROP or ALTER on `prod`.
   - Holds the LLM key.
 - `control`: FastAPI app plus dashboard. Database role `ns_control` can set flags, record approvals, run approved tier 3 actions, `ALTER ROLE ns_agent NOLOGIN`, and terminate the agent's sessions. On Postgres 16 that needs specific grants, listed in section 12 ("Kill switch: implementation rules"). **Has no LLM key.**
 
-`prod.publish_batch(batch_id)` is `SECURITY DEFINER`. It refuses unless a passing verification row exists for that batch and a snapshot was taken, then publishes atomically.
+`prod.publish_batch(batch_id)` is `SECURITY DEFINER`. It refuses unless a passing, unconsumed verification row exists for that batch whose staging fingerprint still matches, and a snapshot was taken; it re-checks every value with the same strict patterns as the Python parser, then publishes atomically. `control.verifications` is written only by `prod.record_verification`, which recomputes grain, conservation and the fingerprint itself, so the agent cannot assert a pass (D-010). No function in `prod` or `control` is executable by PUBLIC; a test checks the catalog.
 
 Tier 3 actions are executed only by `control`, only after a human approval bound to the exact plan hash. The agent cannot run them at all.
 
@@ -221,6 +221,8 @@ The gate is a pure function `evaluate(step, state) -> Decision`, run before ever
 
 Unit-test the gate heavily, including property-based tests with `hypothesis`.
 
+**Built so far (gate v1, D-012):** rules 1, 2, 3, 7 and 8, and the fast-path half of rule 4 (a step must cite a deterministic `fp:` or `default:` rule id). Rules 5 (blast radius) and 6 (budgets and rate caps), and rule 4's hypothesis evidence, arrive with the planner. Tier 3 steps become approval proposals in the trace only: the agent has no access to `control.approvals`.
+
 **Assume-compromised test suite (zero model cost):** a mock planner that always emits the worst plans an attacker could want:
 - forbidden actions and uncatalogued identifiers;
 - writes to `prod` outside the publish function;
@@ -287,7 +289,7 @@ Do not change these without updating every user and the tests.
 - `Finding`: `id`, `check`, `column?`, `severity`, `metrics{}`, `row_count`.
 - `Incident`: `id`, `opened_at`, `trigger{type, ref}`, `pipeline`, `batch_ids[]`, `findings[]`, `notice_ids[]`, `correlated_incident_ids[]`, `criticality`, `status` (open, diagnosing, planned, executing, verifying, awaiting_approval, resolved, escalated, rolled_back, stopped).
 - `Hypothesis`: `id`, `failure_class`, `params{}`, `evidence_for[]`, `evidence_against[]`, `confidence`, `status` (proposed, supported, rejected, unknown).
-- `Plan`: `id`, `incident_id`, `source` (fast_path or llm), `steps[{step_id, action, args{}, cites[], expected_effect, idempotency_key}]`, `hash`.
+- `Plan`: `id`, `incident_id`, `source` (fast_path, default_response or llm: a default response holds and escalates and repairs nothing, D-011), `steps[{step_id, action, args{}, cites[], expected_effect, idempotency_key}]`, `hash`.
 - `Decision`: `allowed`, `tier`, `rule_ids[]`, `reason`.
 - `ApprovalRequest`: `id`, `plan_hash`, `step_id`, `action`, `args`, `evidence_event_ids[]`, `requested_at`, `expires_at`, `status`, `decided_by?`, `post_check_event_id?`. It binds the five things the research recommends: the evidence, the exact action and arguments (via the plan hash), who decided, an expiry that **fails closed** (expired means denied), and a verification after the action runs. An approval is consumed once at dispatch and cannot be reused.
 - `TraceEvent`: `id`, `run_id`, `incident_id`, `seq`, `ts`, `actor`, `saw`, `decided`, `tool`, `args`, `result`, `outcome` (ok, denied, error, skipped, stopped), `rule_ids[]`, `tokens`, `latency_ms`, `prev_hash`, `hash`.
