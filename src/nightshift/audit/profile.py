@@ -42,6 +42,23 @@ def parse_number(value: str) -> Decimal | None:
     return Decimal(value) if NUMBER_PATTERN.fullmatch(value) else None
 
 
+FORMULA_PREFIXES = ("=", "+", "-", "@")
+_CELL_PADDING = "\t\r\n "
+
+
+def is_formula_like(value: str | None) -> bool:
+    """A text cell a spreadsheet would run as a formula: it starts with = + - or @ (CLAUDE.md 12a).
+
+    Only for text columns. A negative number such as -999 is a number, so a value that parses as one
+    is never formula-like, and numeric columns are never asked."""
+    if value is None:
+        return False
+    stripped = value.lstrip(_CELL_PADDING)
+    if not stripped.startswith(FORMULA_PREFIXES):
+        return False
+    return parse_number(stripped.rstrip()) is None
+
+
 def is_sentinel_number(number: Decimal) -> bool:
     return number in SENTINEL_NUMBERS
 

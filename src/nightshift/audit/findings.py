@@ -46,6 +46,7 @@ CHECKS: dict[str, str] = {
     "distribution_shift": "A numeric column's shape (distinct values) changed against its baseline.",
     "column_swap_suspected": "Two columns each look like the other's baseline.",
     "row_count_anomaly": "The row count is far from the same hour of the week.",
+    "formula_injection": "A text cell starts with = + - or @, so a spreadsheet would run it as a formula.",
     # time
     "batch_overdue": "No file arrived by the deadline learned from past arrival times.",
 }

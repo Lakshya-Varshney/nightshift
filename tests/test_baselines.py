@@ -12,6 +12,7 @@ import pytest
 
 from nightshift.audit.baselines import POOLED, learn_baselines, load_baseline
 from nightshift.audit.profile import (
+    is_formula_like,
     is_sentinel_timestamp,
     parse_number,
     profile_rows,
@@ -84,6 +85,18 @@ def test_timestamp_sentinels_and_unparseable_values_are_counted() -> None:
     rows = [{"order_ts": v} for v in ("2026-11-28T00:10:00Z", "1970-01-01T00:00:00Z", "yesterday", "")]
     stamps = profile_rows(rows).columns["order_ts"]
     assert (stamps["null_rate"], stamps["unparseable_rate"], stamps["sentinel_rate"]) == (0.25, 0.25, 0.25)
+
+
+@pytest.mark.parametrize(
+    "value", ["=1+1", "+cmd", "-2+3", "@SUM(A1)", "\t=x", " =x", "-HYPERLINK(1)", "+44 7700 900123"]
+)
+def test_cells_that_start_like_a_formula_are_flagged(value: str) -> None:
+    assert is_formula_like(value)
+
+
+@pytest.mark.parametrize("value", ["-999", "-5.5", "plain", "a=b", "C0001", "", "   ", None, "a-b", "12-3"])
+def test_numbers_ordinary_text_and_empty_cells_are_not_formulas(value: str | None) -> None:
+    assert not is_formula_like(value)
 
 
 def test_shipping_and_discount_have_different_shapes_so_a_swap_changes_both() -> None:

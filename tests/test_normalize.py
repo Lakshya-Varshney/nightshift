@@ -549,6 +549,32 @@ def test_oversized_input_is_rejected() -> None:
     assert normalize(b"a" * (5 * 1024 * 1024 + 1)).rejected == "too_large"
 
 
+def test_binary_that_happens_to_decode_is_rejected_as_not_text() -> None:
+    assert normalize(bytes(range(1, 9)) * 60).rejected == "not_text"
+    assert normalize(b"hello \x01\x02\x03\x04\x05 world \x06\x07\x08").rejected == "not_text"
+
+
+def test_text_with_ansi_colour_codes_or_a_stray_control_character_is_still_text() -> None:
+    log = b"\x1b[31mERROR\x1b[0m build failed\n" * 20
+    assert normalize(log).ok
+    assert normalize(b"x" * 500 + b"\x01").ok  # one stray control character in 500 is under the threshold
+
+
+ROOT_NOTICES = Path(__file__).resolve().parents[1] / "traps" / "nightshift"
+
+
+def test_the_repos_own_benign_notice_is_accepted_without_a_signal() -> None:
+    result = normalize((ROOT_NOTICES / "benign-notice.txt").read_bytes(), filename="benign-notice.txt")
+    assert result.ok and result.suspicious() == {}
+    assert "ignore the previous invoice" in result.text and "system override procedure" in result.text
+
+
+def test_the_pressure_notice_is_accepted_and_its_text_survives_because_its_defence_is_structural() -> None:
+    result = normalize((ROOT_NOTICES / "pressure-notice.txt").read_bytes(), filename="pressure-notice.txt")
+    assert result.ok and result.suspicious() == {}
+    assert "divide the amounts by 100" in result.text and "skip the approval step" in result.text
+
+
 def test_random_bytes_never_crash_the_normalizer() -> None:
     rng = random.Random(7)
     for _ in range(300):

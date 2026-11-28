@@ -25,7 +25,8 @@ from nightshift.chaos.scenarios import INJECTED_CELL, INJECTED_HEADER, SCENARIOS
 from nightshift.contracts import Finding
 from nightshift.control.trace import TraceWriter
 from nightshift.intake.ingest import IngestResult, ingest_file
-from nightshift.pipeline.schema import batch_stem, hour_of_week
+from nightshift.pipeline.generate import make_rows, to_csv_bytes
+from nightshift.pipeline.schema import FEED_COLUMN_NAMES, batch_file_name, batch_stem, hour_of_week
 
 Connect = Callable[..., psycopg.Connection]
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,7 +66,7 @@ def play(connect: Connect, tmp_path: Path, seeded: None, clean_batches: None) ->
             hour=hour,
         )
         results = [ingest_file(connection, writer, path) for path in done.landing_files]
-        audit = audit_batch(connection, results[0].batch_id) if results else None
+        audit = audit_batch(connection, results[0].batch_id, trace=writer) if results else None
         return Run(done, results, audit)
 
     yield run
@@ -227,6 +228,50 @@ def test_structural_problems_are_reported_from_the_raw_bytes_and_nothing_is_load
         )
         assert rows == (0,)
     assert play("header_only", hour=datetime(2026, 12, 3, 15, tzinfo=UTC)).finding("file_empty").metrics["header_only"]
+
+
+def test_formula_cells_are_flagged_in_text_columns_and_unmapped_columns_but_numbers_are_not(
+    play: Callable[..., Run], connect: Connect, tmp_path: Path, seeded: None
+) -> None:
+    run = play("formula_injection")
+    finding = run.finding("formula_injection")
+    assert finding.column == "channel" and finding.severity == "warning"
+    assert finding.row_count == run.injection.ground_truth["parameters"]["formula_rows"]
+
+    # an unmapped column: formulas are flagged, negative numbers and sentinels are not
+    hour = datetime(2026, 12, 14, 12, tzinfo=UTC)
+    rows = make_rows(hour)
+    memo = ["=1+1", "-12.5", "-999", "plain", "@SUM(A1)", "+44 7700 900123", "-5"]
+    custom = [{**row, "memo": memo[i % len(memo)]} for i, row in enumerate(rows)]
+    path = tmp_path / "custom" / batch_file_name(hour)
+    path.parent.mkdir()
+    path.write_bytes(to_csv_bytes([*(c for c in FEED_COLUMN_NAMES if c != "channel"), "memo"], custom))
+    connection = connect("agent")
+    with TraceWriter(connection, tmp_path / "t3") as writer:
+        result = ingest_file(connection, writer, path)
+    audit = audit_batch(connection, result.batch_id)
+    (found,) = [f for f in audit.findings if f.check == "formula_injection"]
+    expected = sum(1 for i in range(len(rows)) if memo[i % len(memo)] in ("=1+1", "@SUM(A1)", "+44 7700 900123"))
+    assert found.column == "col_8" and found.row_count == expected
+
+
+def test_every_audit_is_traced_with_only_names_ids_and_counts(
+    play: Callable[..., Run], connect: Connect, tmp_path: Path
+) -> None:
+    run = play("amount_times_100")
+    events = []
+    for trace_file in (tmp_path / "traces").glob("*.jsonl"):
+        events += [json.loads(line) for line in trace_file.read_text(encoding="utf-8").splitlines()]
+    audits = [e for e in events if e["actor"] == "auditor"]
+    assert len(audits) == 1 and audits[0]["tool"] == "audit_batch"
+    summary = audits[0]["result"]
+    assert summary["count"] == 1 and summary["findings"][0]["check"] == "value_scale_shift"
+    assert summary["findings"][0]["id"] == run.finding("value_scale_shift").id
+    assert set(summary["findings"][0]) == {"id", "check", "column", "severity", "row_count"}
+    missing = SCENARIOS["missing_batch"].default_hour
+    with TraceWriter(connect("agent"), tmp_path / "t4") as writer:
+        audit_arrival(connect("agent"), missing, missing + timedelta(hours=1, minutes=40), trace=writer)
+        assert writer.count == 1
 
 
 def test_a_file_that_is_not_a_batch_is_reported(play: Callable[..., Run], tmp_path: Path, connect: Connect) -> None:

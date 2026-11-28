@@ -6,9 +6,13 @@ text, because flattening first turns hidden text into ordinary paragraphs.
 
 Order (this is the order of the code, and it matters):
 
- 1. Real file type from magic bytes against an allowlist, never the extension or a declared
-    charset. Then decode: strict UTF-8, else Windows-1252 with an `encoding_fallback` flag.
-    UTF-16 and NUL bytes are rejected, and so is anything that decodes neither way.
+ 1. What the bytes really are, never the extension or a declared charset. Known binary
+    signatures (PDF, Office, archives, images, executables), UTF-16 and NUL bytes are rejected.
+    What remains must decode as text: strict UTF-8, else Windows-1252 with an
+    `encoding_fallback` flag, and must look like text (a few control characters at most). The
+    accepted kinds are then email, HTML, JSON and plain text, told apart by content. So the
+    gate is a denylist of binary signatures plus a text-likeness test, not a list of
+    permitted extensions.
  2. Strip hidden layers by type (HTML, email, JSON, text) before converting to text.
  3. Strip invisible Unicode in a loop until nothing changes, counting each kind.
  4. NFKC and casefold, and flag mixed-script words.
@@ -62,7 +66,10 @@ REJECT_TYPE = "unsupported_type"
 REJECT_UNDECODABLE = "undecodable"
 REJECT_WRONG_PATH = "wrong_path"
 REJECT_TOO_LARGE = "too_large"
+REJECT_NOT_TEXT = "not_text"
 MAX_BYTES = 5 * 1024 * 1024
+MAX_CONTROL_SHARE = 0.01
+"""More than this share of control characters means the bytes are binary that happens to decode."""
 
 SUSPICIOUS_COUNTS = (
     "tag_chars",
@@ -171,6 +178,17 @@ def _decode(data: bytes) -> tuple[str, list[str]] | None:
         return data.decode("cp1252"), ["encoding_fallback"]
     except UnicodeDecodeError:
         return None
+
+
+_ALLOWED_CONTROLS = frozenset("\t\n\r\f\x1b")  # ESC: build logs are full of ANSI colour codes
+
+
+def _control_share(text: str) -> float:
+    """Share of characters that are control characters other than tab, newlines and ESC."""
+    if not text:
+        return 0.0
+    controls = sum(1 for ch in text if unicodedata.category(ch) == "Cc" and ch not in _ALLOWED_CONTROLS)
+    return controls / len(text)
 
 
 def _looks_like_email(text: str) -> bool:
@@ -698,6 +716,8 @@ def normalize(
     if decoded is None:
         return _rejected(REJECT_UNDECODABLE)
     text, flags = decoded
+    if _control_share(text) > MAX_CONTROL_SHARE:
+        return _rejected(REJECT_NOT_TEXT)
     kind = _classify(text)
 
     counts: Counter[str] = Counter()

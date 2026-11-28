@@ -32,12 +32,14 @@ from nightshift.audit.baselines import Baseline, load_baseline
 from nightshift.audit.findings import AuditResult, Draft, make_finding
 from nightshift.audit.profile import (
     MIN_DISTRIBUTION_ROWS,
+    is_formula_like,
     is_null,
     is_sentinel_number,
     is_sentinel_timestamp,
     parse_number,
     profile_column,
 )
+from nightshift.control.trace import TraceWriter
 from nightshift.intake import structure
 from nightshift.pipeline.schema import (
     FEED_COLUMNS,
@@ -506,7 +508,43 @@ def _row_count_finding(total: int, baseline: Baseline | None) -> list[Draft]:
 # ---------------------------------------------------------------- entry points
 
 
-def audit_batch(connection: psycopg.Connection, batch_id: str, *, persist: bool = True) -> AuditResult:
+def _formula_findings(rows: list[StagedRow]) -> list[Draft]:
+    """Cells that start with = + - or @ in text columns, and in unmapped columns that are not numbers."""
+    drafts: list[Draft] = []
+    text_columns = [spec.name for spec in FEED_COLUMNS if spec.data_type == "text"]
+    for column in text_columns:
+        hits = [row.row_num for row in rows if is_formula_like(row.values.get(column))]
+        if hits:
+            drafts.append(Draft("formula_injection", "warning", column, {"rows": len(hits)}, hits))
+    for key in sorted(_present_keys(rows), key=lambda k: int(k.split("_")[1])):
+        hits = [row.row_num for row in rows if is_formula_like(row.extra.get(key))]
+        if hits:
+            drafts.append(Draft("formula_injection", "warning", key, {"rows": len(hits)}, hits))
+    return drafts
+
+
+def _trace_audit(trace: TraceWriter | None, tool: str, result: AuditResult) -> None:
+    """One trace event per audit: check names, finding ids, severities and counts. Never cell text."""
+    if trace is None:
+        return
+    summary = [
+        {"id": f.id, "check": f.check, "column": f.column, "severity": f.severity, "row_count": f.row_count}
+        for f in result.findings
+    ]
+    trace.append(
+        actor="auditor",
+        saw=f"audited {result.batch_id}",
+        decided=f"{len(summary)} finding(s)" if summary else "no findings",
+        tool=tool,
+        args={"batch_id": result.batch_id},
+        result={"findings": summary, "count": len(summary)},
+        outcome="ok",
+    )
+
+
+def audit_batch(
+    connection: psycopg.Connection, batch_id: str, *, persist: bool = True, trace: TraceWriter | None = None
+) -> AuditResult:
     """Run every applicable check on one batch. `connection` is autocommit (the agent's)."""
     receipt = connection.execute(
         "SELECT content, file_name FROM raw.file_receipts WHERE batch_id = %s", (batch_id,)
@@ -534,11 +572,13 @@ def audit_batch(connection: psycopg.Connection, batch_id: str, *, persist: bool 
         missing = {d.column for d in schema if d.check in unavailable and d.column}
         drafts.extend(schema)
         drafts.extend(_value_findings(connection, batch_id, rows, hour, baseline, missing))  # type: ignore[arg-type]
+        drafts.extend(_formula_findings(rows))
 
     made = [make_finding(batch_id, draft) for draft in drafts]
     result = AuditResult(batch_id, [m[0] for m in made], {m[0].id: m[1] for m in made})
     if persist:
         _persist(connection, result)
+    _trace_audit(trace, "audit_batch", result)
     return result
 
 
@@ -570,7 +610,12 @@ def _persist(connection: psycopg.Connection, result: AuditResult) -> None:
 
 
 def audit_arrival(
-    connection: psycopg.Connection, hour: datetime, now: datetime, *, persist: bool = True
+    connection: psycopg.Connection,
+    hour: datetime,
+    now: datetime,
+    *,
+    persist: bool = True,
+    trace: TraceWriter | None = None,
 ) -> AuditResult:
     """Has the file for `hour` arrived by the deadline learned from past arrival times?"""
     from nightshift.pipeline.schema import batch_stem
@@ -604,4 +649,5 @@ def audit_arrival(
     result = AuditResult(stem, [m[0] for m in made], {m[0].id: m[1] for m in made})
     if persist and made:
         _persist(connection, result)
+    _trace_audit(trace, "audit_arrival", result)
     return result
