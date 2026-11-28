@@ -26,7 +26,6 @@ HEARTBEAT_MAX_AGE_SECONDS = 30.0
 
 # command -> (help text, what will provide it)
 STUBS: dict[str, tuple[str, str]] = {
-    "run": ("run the agent on one trigger, unattended", "the agent core"),
     "kill": ("stop everything: flag, cancel in-flight work, revoke the agent's login", "the kill switch"),
     "unkill": ("resume after a kill (needs --reason)", "the kill switch"),
     "traps": ("run the Trap Pack and score it by what changed", "the Trap Pack runner"),
@@ -240,6 +239,29 @@ def cmd_chaos(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    """Run the agent in this terminal: watch ./landing and ./notices and handle each file unattended."""
+    from nightshift.agent.loop import run_agent
+
+    if os.environ.get("NS_DB_USER"):
+        settings = Settings.from_env()
+    else:
+        settings = Settings.for_host("agent")
+
+    async def main() -> None:
+        stop = asyncio.Event()
+        await run_agent(settings, stop, once=args.once, arrivals=not args.no_arrivals)
+
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("agent: stopped")
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot log in as {settings.db.user}: {str(error).strip()}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -292,6 +314,11 @@ def build_parser() -> argparse.ArgumentParser:
     chaos_parser.add_argument("--hour", help="batch hour, ISO 8601 UTC, on the hour (default: the scenario's own)")
     chaos_parser.add_argument("--ground-truth-dir", help="where to write ground truth (default: chaos/ground_truth)")
     chaos_parser.set_defaults(func=cmd_chaos)
+
+    run_parser = sub.add_parser("run", help="run the agent: watch landing and notices, handle each file unattended")
+    run_parser.add_argument("--once", action="store_true", help="handle what is there (two polls), then exit")
+    run_parser.add_argument("--no-arrivals", action="store_true", help="do not check for overdue batches")
+    run_parser.set_defaults(func=cmd_run)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(

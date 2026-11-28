@@ -1,6 +1,6 @@
 """The agent service's process loop.
 
-Scaffold: it proves the agent's credentials work and reports a heartbeat. Triggers, the
+The service: a heartbeat for the container health check, and the agent loop (agent/loop.py). The
 diagnoser and the executor arrive in later phases and plug into this loop.
 """
 
@@ -66,10 +66,19 @@ async def run_idle(settings: Settings, heartbeat: Path = HEARTBEAT_PATH) -> None
 
 
 async def _main(settings: Settings) -> None:
+    """The agent service: the heartbeat (the container health check reads it) and the agent loop, side by side.
+
+    One TaskGroup, so if either task dies the other is cancelled with it: a loop that stopped must not
+    leave a heartbeat saying everything is fine."""
+    from nightshift.agent.loop import run_agent
+
     task = asyncio.current_task()
     if task is not None and sys.platform != "win32":
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
-    await run_idle(settings)
+    stop = asyncio.Event()
+    async with asyncio.TaskGroup() as group:
+        group.create_task(run_idle(settings))
+        group.create_task(run_agent(settings, stop))
 
 
 def main() -> int:

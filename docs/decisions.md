@@ -77,3 +77,27 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Why:** Without these, an emoji, a Hindi or Persian word, a checksum or "5 microseconds" would raise attack telemetry, and a benign notice (a rule the negative controls depend on) would be quarantined. Each exception is narrow, so a hidden message built from joiners or tag characters between ordinary letters is still removed.
 - **Rubric lines:** Reliability (negative controls), Safety (Guardrails evidence).
 - **Given up:** A hidden message can still ride in a well-formed flag tag sequence (at most 7 tag letters) or after an emoji base as a variation selector. Both carry almost nothing, and the reader has no tools.
+
+## D-010: The only write path to prod re-checks everything, and a verification cannot be asserted
+
+- **When:** 2026-11-28 (build phase 2).
+- **What:** `prod.publish_batch`, `prod.take_snapshot`, `prod.record_verification`, `prod.restore_snapshot` and `prod.backfill_downstream` are `SECURITY DEFINER` functions (db/init/07_actions.sql). `control.verifications` is written only by `record_verification`, which recomputes grain, conservation and a fingerprint of the batch's staged rows itself; `publish_batch` refuses unless a passing, unconsumed verification exists whose fingerprint still matches, a snapshot exists, and every value passes the same strict patterns as the Python parser (`1e3`, ` 5` and `$5` are refused although Postgres would cast some of them). Snapshots store `updated_at` too, so a restore returns all five prod tables byte for byte.
+- **Why:** The agent can edit staging, so a verification row alone proves nothing at publish time. Binding the verification to a fingerprint closes the gap between "verified" and "published".
+- **Rubric lines:** Guardrails bonus, Reliability, Engineering.
+- **Given up:** What the database takes on trust is the auditor re-run result and the raw file's row count and sum, which the verifier parses from the immutable receipt (cross-checked against `raw.order_rows` when that has rows).
+
+## D-011: A default response is not a fast path
+
+- **When:** 2026-11-28 (build phase 2).
+- **What:** `Plan.source` now has three values: `fast_path` (an exact signature matched and a repair is planned), `default_response` (nothing matched: hold the batch and escalate, repair nothing) and `llm`. The default response cites `default:hold_and_escalate`, and the trace and report call it that.
+- **Why:** Calling hold-and-escalate a "fast path" would overstate what the agent repaired.
+- **Rubric lines:** honest docs, Demo.
+- **Given up:** Nothing. The contract tests were updated for the new value.
+
+## D-012: Gate v1 implements R1, R2, R3, R4 (fast-path half), R7 and R8
+
+- **When:** 2026-11-28 (build phase 2).
+- **What:** R5 (blast radius) and R6 (budgets and rate caps) are not built. R4 only checks that a step cites a deterministic rule id (`fp:` or `default:`); evidence from a hypothesis at confidence 0.7 arrives with the planner. Tier 3 steps become approval proposals in the trace: the agent has no access to `control.approvals`, so the control plane will persist them.
+- **Why:** There is no model yet, so there is no hypothesis to check, and no budget to spend.
+- **Rubric lines:** Reliability, honest docs.
+- **Given up:** A planner plugged in today would bypass R4 and R5 until they are built; the gate refuses any step without a deterministic rule id, so it cannot happen by accident.

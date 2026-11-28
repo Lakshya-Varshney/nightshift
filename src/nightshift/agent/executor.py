@@ -55,6 +55,9 @@ class Incident:
     incident_id: str
     batch_id: str | None
     stack: list[Executed] = field(default_factory=list)
+    recorded: bool = True
+    """False for a clean batch's publish: it runs under an id for its idempotency keys, but no incident exists,
+    so its trace events carry no incident id."""
 
 
 @dataclass
@@ -148,7 +151,7 @@ class Executor:
     # ------------------------------------------------------------ tracing helpers
 
     def _emit(self, incident: Incident, **fields: Any) -> str:
-        return self.trace.append(incident_id=incident.incident_id, **fields).id
+        return self.trace.append(incident_id=incident.incident_id if incident.recorded else None, **fields).id
 
     def _journal(self, kind: str, payload: dict[str, Any]) -> None:
         self.connection.execute(
@@ -230,8 +233,8 @@ class Executor:
             )
             self._emit(
                 incident, actor="executor", saw=f"step {step.step_id} was allowed at tier {decision.tier}",
-                decided=f"ran {step.action}", tool=step.action, args=dict(step.args), result=outcome, outcome="ok",
-                latency_ms=max(0, latency),
+                decided=f"ran {step.action}", tool=step.action, args={"step_id": step.step_id, **step.args},
+                result=outcome, outcome="ok", latency_ms=max(0, latency),
             )  # fmt: skip
             result.executed.append(step.step_id)
             result.results[step.step_id] = outcome
@@ -248,7 +251,8 @@ class Executor:
         )
         self._emit(
             incident, actor="executor", saw=f"step {step.step_id} failed while it was being {phase}d",
-            decided="stop and roll back", tool=step.action, args=dict(step.args), result=_safe_error(error),
+            decided="stop and roll back", tool=step.action, args={"step_id": step.step_id, **step.args},
+            result=_safe_error(error),
             outcome="error",
         )  # fmt: skip
         result.status, result.failed_step = "error", step.step_id

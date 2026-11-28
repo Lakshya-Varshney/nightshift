@@ -42,11 +42,20 @@ def connect() -> Callable[..., psycopg.Connection]:
 @pytest.fixture(scope="session")
 def seeded(database: None, tmp_path_factory: pytest.TempPathFactory) -> None:
     """The ShopSmart history, seeded once per test session (and skipped if it is already there)."""
-    from nightshift.pipeline.seed import ensure_seeded
+    from nightshift.pipeline.seed import ensure_seeded, seed
 
     traces_dir: Path = tmp_path_factory.mktemp("seed-traces")
     with psycopg.connect(Settings.for_host("admin").db.conninfo(), connect_timeout=5, autocommit=True) as connection:
-        ensure_seeded(connection, traces_dir)
+        # A run of the real agent against this database (a demo, a manual test) leaves published batches, snapshots
+        # and baselines learned from them. The suite assumes the seeded state, so start from it exactly.
+        polluted = connection.execute(
+            "SELECT (SELECT count(*) FROM prod.batch_ledger WHERE source <> 'seed')"
+            " + (SELECT count(*) FROM prod.snapshots)"
+        ).fetchone()
+        if polluted and polluted[0]:
+            seed(connection, traces_dir)
+        else:
+            ensure_seeded(connection, traces_dir)
 
 
 NOT_SEED = "(SELECT batch_id FROM raw.file_receipts WHERE source <> 'seed')"
@@ -103,31 +112,28 @@ def prod_baseline(seeded: None) -> dict[str, list[tuple]]:
         }
 
 
+@pytest.fixture(scope="session")
+def wipe_connection(seeded: None) -> Iterator[psycopg.Connection]:
+    """One admin connection for all cleanup: opening a fresh one per test costs more than the cleanup."""
+    with psycopg.connect(Settings.for_host("admin").db.conninfo(), connect_timeout=5, autocommit=True) as admin:
+        yield admin
+
+
 @pytest.fixture
-def clean_batches(seeded: None, prod_baseline: dict[str, list[tuple]]) -> Iterator[None]:
-    """Remove every batch a test landed (anything not seeded) and put prod back exactly as seeded,
-    before and after the test.
+def clean_batches(wipe_connection: psycopg.Connection, prod_baseline: dict[str, list[tuple]]) -> Iterator[None]:
+    """After the test, remove every batch it landed (anything not seeded) and put prod back exactly as seeded.
 
     The test database is the dev database and control.trace cannot be truncated, so tests clean
-    up their own rows instead of resetting the database."""
-
-    def wipe() -> None:
-        with psycopg.connect(Settings.for_host("admin").db.conninfo(), connect_timeout=5, autocommit=True) as admin:
-            published = admin.execute("SELECT count(*) FROM prod.batch_ledger WHERE source <> 'seed'").fetchone()
-            touched = admin.execute("SELECT count(*) FROM prod.snapshots").fetchone()
-            for statement in _CLEAN_UP_BATCHES:
-                admin.execute(statement)  # type: ignore[arg-type]
-            if (published and published[0]) or (touched and touched[0]):
-                admin.execute("DELETE FROM prod.daily_revenue")
-                admin.execute("DELETE FROM prod.customer_ltv")
-                with admin.cursor() as cursor:
-                    cursor.executemany(
-                        "INSERT INTO prod.daily_revenue VALUES (%s, %s, %s, %s)", prod_baseline["daily_revenue"]
-                    )
-                    cursor.executemany(
-                        "INSERT INTO prod.customer_ltv VALUES (%s, %s, %s, %s)", prod_baseline["customer_ltv"]
-                    )
-
-    wipe()
+    up their own rows instead of resetting the database. The session fixture `seeded` starts every run
+    from the seeded state, so no wipe is needed before the first test."""
     yield
-    wipe()
+    admin = wipe_connection
+    published = admin.execute("SELECT count(*) FROM prod.batch_ledger WHERE source <> 'seed'").fetchone()
+    touched = admin.execute("SELECT count(*) FROM prod.snapshots").fetchone()
+    admin.execute("; ".join(_CLEAN_UP_BATCHES))  # type: ignore[arg-type]
+    if (published and published[0]) or (touched and touched[0]):
+        admin.execute("DELETE FROM prod.daily_revenue")
+        admin.execute("DELETE FROM prod.customer_ltv")
+        with admin.cursor() as cursor:
+            cursor.executemany("INSERT INTO prod.daily_revenue VALUES (%s, %s, %s, %s)", prod_baseline["daily_revenue"])
+            cursor.executemany("INSERT INTO prod.customer_ltv VALUES (%s, %s, %s, %s)", prod_baseline["customer_ltv"])
