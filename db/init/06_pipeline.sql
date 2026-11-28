@@ -140,7 +140,8 @@ CREATE TABLE staging.batch_state (
 -- refers to a row set only by finding_id.
 CREATE TABLE staging.findings (
     finding_id  text        PRIMARY KEY CHECK (finding_id ~ '^[A-Za-z0-9_.:-]{1,80}$'),
-    batch_id    text        NOT NULL REFERENCES raw.file_receipts (batch_id),
+    -- No foreign key: a batch that never arrived has no receipt, and batch_overdue is about that.
+    batch_id    text        NOT NULL,
     check_name  text        NOT NULL CHECK (check_name ~ '^[a-z_][a-z0-9_]{0,62}$'),
     column_name text        CHECK (column_name ~ '^[a-z_][a-z0-9_]{0,62}$'),
     severity    text        NOT NULL CHECK (severity IN ('info', 'warning', 'critical')),
