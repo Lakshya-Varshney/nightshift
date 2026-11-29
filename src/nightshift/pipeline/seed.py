@@ -42,6 +42,8 @@ from nightshift.pipeline.schema import (
 )
 
 RESET_TABLES = (
+    "control.approval_snapshots",  # approvals point at batches that a reset removes: a stale one could never run
+    "control.approvals",
     "staging.soak_state",
     "staging.notice_claims",
     "staging.notices",

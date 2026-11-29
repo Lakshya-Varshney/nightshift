@@ -125,6 +125,7 @@ def ingest_proposals(connection: psycopg.Connection) -> list[str]:
     runs = connection.execute(
         "SELECT DISTINCT run_id FROM control.trace t WHERE tool = 'propose_approval'"
         " AND (t.result ->> 'expires_at')::timestamptz > now()"  # a request past its expiry can never be decided: skip it
+        " AND EXISTS (SELECT 1 FROM raw.file_receipts r WHERE r.batch_id = t.result ->> 'batch_id')"  # its batch is gone
         " AND NOT EXISTS (SELECT 1 FROM control.approvals a WHERE a.proposal_event_id = t.id)"
     ).fetchall()
     added: list[str] = []
