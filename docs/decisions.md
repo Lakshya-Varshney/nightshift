@@ -228,3 +228,17 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
   cannot re-sample recordings the scenario table depends on. Negative controls always replay.
 - **Given up:** layers 2 and 3 (model proposes an attacker-aligned step, the gate blocks it) are not exercised by a notice-only run.
   One recording per file, not a rate. Conflict escalation is not limited to claims about the incident's own column.
+
+## D-026: `judge` and `scoreboard` as specified in the brief and the task (2026-11-29)
+
+- **What:** `python -m nightshift judge` (CLAUDE.md section 15a) composes what exists: reset, demo incident with its cited report, all 25
+  scenarios, the Trap Pack with its differential check, the assume-compromised suite, then file-only verification and replay of every
+  trace the run made plus the committed examples. It exits 0 only if everything passed. `scoreboard` was first a viewer for
+  `scenarios --save`; it now runs each scenario N times (default 3) in mock mode and writes `results/scoreboard.md`.
+- **Measured from trace timestamps and ground truth, not from the agent's summary:** time to detect, time to recover or hand off,
+  escalation rate, repair precision (rows quarantined against rows the injection damaged) and false actions. The first version flagged
+  `duplicates_in_file` as a false action because the rule treated every "publish" scenario as needing no action; a duplicate is a repair,
+  so the rule now names the four scenarios where the agent must do nothing.
+- **Given up:** mock mode is deterministic, so N runs are a timing sample and a determinism check, not a rate (the report says so).
+  Times are dominated by the soak window; the value used is printed.
+

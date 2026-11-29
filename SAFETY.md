@@ -85,4 +85,4 @@ the statement. We have not measured that case separately.
 
 ## Not built yet (so not claimed)
 
-The `judge` command, the alert webhook (`POST /alerts`), rule promotion and incident-memory search. See `README.md` ("Not done yet") and `CLAUDE.md` (build status).
+The alert webhook (`POST /alerts`), rule promotion and incident-memory search. See `README.md` ("Not done yet") and `CLAUDE.md` (build status).

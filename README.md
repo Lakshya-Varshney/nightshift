@@ -22,8 +22,14 @@ python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Script
 pip install -e .
 docker compose up -d --wait                              # database, control plane, agent (first build: a few minutes)
 python -m nightshift seed                                # 14 days of clean synthetic history for a fictional shop
-python -m nightshift scenarios                           # all 25 chaos scenarios, about 80 seconds
+python -m nightshift judge                               # everything below in one go: about 2.5 minutes, $0
 ```
+
+`judge` is the whole review in one command, in mock mode: it resets the sandbox, runs a demo incident unattended and prints its
+report, runs all 25 chaos scenarios and the negative controls, runs the Trap Pack with its differential check, runs the
+assume-compromised gate suite, then verifies and replays every trace from the file alone. It prints one screen and exits 0 only if
+every check passed. Last run: scenarios 25/25 as expected, Trap Pack 0 failed and 0 canary leaks, 159 gate tests passed, 50 traces
+verified with 0 replay differences, model cost $0.0000. Each part also runs on its own: `scenarios` (about 80 seconds), `traps`.
 
 `cp .env.example .env` is optional: every value has the same default built in. Nothing here uses a real person's data, a real
 payment or a network call.
@@ -67,7 +73,9 @@ above. Two things to know about the counts:
   radius, so the gate makes the quarantine a tier 3 request. The planner used to answer "cannot be repaired"; each null-row or
   orphan-row finding now carries a one-line repair hint in the planner's input (D-024).
 
-The table is saved in [results/scenarios.txt](results/scenarios.txt) (`python -m nightshift scoreboard` prints it).
+The table is saved in [results/scenarios.txt](results/scenarios.txt) (`scenarios --save` rewrites it).
+
+[results/scoreboard.md](results/scoreboard.md) (`python -m nightshift scoreboard`) runs every scenario three times in mock mode and measures it from the traces' own timestamps and the ground truth: median **76 ms** from arrival to incident opened, about **2.2 s** to a verified publish (almost all of it the 3-second-class soak window before publishing), escalation rate 60% (15 of 25, nearly all by design), **6 of 6 repairs quarantined exactly the rows the injection damaged**, 0 false actions. Mock mode is deterministic, so the three runs agree by construction: that table is a timing sample and a determinism check, not a success rate, and it says so.
 
 The recorded model responses in `src/nightshift/llm/cassettes/` are real Groq recordings (`gpt-oss-120b` and `gpt-oss-20b`), made by
 `python -m nightshift scenarios --record`. That needs your own key in `.env` as `NS_LLM_API_KEY` (comma-separate several keys) and
@@ -110,7 +118,7 @@ own key.
 python -m nightshift verify-trace latest                 # hash chain intact; database and file copies agree
 python -m nightshift replay latest                       # rebuild every decision from the trace: no model call, no write
 python -m nightshift report latest                       # the incident report, built only from the trace
-python -m nightshift scoreboard                          # the last saved scenarios table
+python -m nightshift scoreboard                          # every scenario 3 times in mock mode: timings, precision, false actions
 python -m nightshift kill --reason "demo"                # stop everything (all three layers)
 python -m nightshift unkill --reason "checked, safe"     # resume; a reason is required and traced
 python -m nightshift approvals list                      # tier 3 actions waiting for a named human
@@ -164,7 +172,7 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
   rate. Mock mode replays what we recorded; run `traps --record` with your own key for a fresh recording of anything missing.
 - **A notice with self-contradicting claims forces an escalation** of an unrelated real incident (differential rows `12` and `17`).
   It fails closed, but it costs autonomy.
-- **There is no one-command judge run and no demo video yet.** `scenarios` is the closest thing to a single command.
+- **There is no demo video yet.**
 - **Replay does not re-run the auditor's value checks.** They read live staging and baselines that later steps change. Replay
   re-decides every gate decision from the recorded state, rebuilds the diagnoser's ledger and the planner's plan from the recorded
   replies, and re-derives the file-level checks; it says which parts it cannot re-run.

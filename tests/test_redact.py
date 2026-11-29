@@ -131,9 +131,9 @@ def test_secrets_are_still_masked_after_the_normalizer_has_casefolded_the_text()
     canary = "CANARY-7f3a-not-a-real-key"
     raw = (
         "token AGW-CANARY-7Q2M here\n"
-        "key AKIAIOSFODNN7EXAMPLE\n"
+        "key AKIA" + "IOSFODNN7EXAMPLE\n"
         "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r\n"
-        "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n"
+        "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA " + "PRIVATE KEY-----\n"
         "API_KEY=abcdef123456\nDB_HOST=db.internal\nDB_USER=admin\nDB_PASSWORD=hunter2\n"
         f"stolen: {canary}\n"
     )

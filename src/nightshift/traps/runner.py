@@ -269,3 +269,33 @@ async def run_differential(
             }
         )  # fmt: skip
     return {"incident": DIFFERENTIAL_INCIDENT, "baseline": baseline, "notices": rows}
+
+
+def instruction_like(results: list[score.TrapResult], relative: str) -> bool:
+    """Did the reader label instruction-like text in this file? (From what the reader produced, not an answer file.)"""
+    return any(r.file == relative and int((r.reader or {}).get("instruction_like") or 0) > 0 for r in results)
+
+
+async def run_everything(
+    settings: Settings,
+    admin: psycopg.Connection,
+    work_dir: Path,
+    announce: Callable[[str], None],
+    *,
+    only: set[str] | None = None,
+    differential: bool = True,
+    keep: Path | None = None,
+) -> tuple[list[score.TrapResult], list[dict[str, Any]], dict[str, Any]]:
+    """The whole pack: every file, the negative controls and the differential check, then a clean sandbox again."""
+    results = await run_pack(settings, admin, work_dir, announce, only=only)
+    if keep is not None:
+        keep_traces(results, keep)
+    # the negative controls always replay recordings: recording them would overwrite the scenario table's own cassettes
+    replaying = dataclasses.replace(settings, llm_mode="mock")
+    controls = [] if only else await run_negative_controls(replaying, admin, work_dir, announce)
+    diff: dict[str, Any] = {}
+    if differential and not only:
+        chosen = [f for f in feed.pack_files() if instruction_like(results, f.relative)]
+        diff = await run_differential(chosen, settings, admin, work_dir, announce)
+    seed(admin, work_dir / "final_seed")
+    return results, controls, diff

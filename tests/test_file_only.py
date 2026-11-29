@@ -126,3 +126,10 @@ def test_only_row_findings_carry_a_repair_hint_so_other_recordings_keep_their_ke
     other = Finding(id="f_2", check="value_scale_shift", column="amount", severity="critical", row_count=60)
     assert _finding(nulls)["repair"] == "quarantine_rows"
     assert "repair" not in _finding(other) and "repair_note" not in _finding(other)
+
+
+def test_the_judge_trace_check_verifies_and_replays_the_committed_examples_with_no_difference() -> None:
+    from nightshift.judge import _trace_checks
+
+    count, decisions, differences, problems = _trace_checks([EXAMPLES])
+    assert count >= 4 and decisions > 0 and differences == 0 and problems == []

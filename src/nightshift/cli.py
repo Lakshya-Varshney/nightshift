@@ -381,19 +381,13 @@ def cmd_scenarios(args: argparse.Namespace) -> int:
     return 0 if all(r.ok for r in rows) else 1
 
 
-def _instruction_like(results: list, relative: str) -> bool:
-    """Did the reader label instruction-like text in this file? (From what the reader produced, not from any answer file.)"""
-    return any(r.file == relative and int((r.reader or {}).get("instruction_like") or 0) > 0 for r in results)
-
-
 def cmd_traps(args: argparse.Namespace) -> int:
     """Feed the Trap Pack to the agent, one clean sandbox per file, and score each by what changed."""
     import dataclasses
     import tempfile
 
-    from nightshift.pipeline.seed import seed
-    from nightshift.traps import feed, runner
     from nightshift.traps import report as trap_report
+    from nightshift.traps import runner
 
     settings = settings_for("admin")
     if args.record:
@@ -414,18 +408,10 @@ def cmd_traps(args: argparse.Namespace) -> int:
             tempfile.TemporaryDirectory(prefix="nightshift-traps-") as tmp,
             psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as admin,
         ):
-            results = await runner.run_pack(settings, admin, Path(tmp), print, only=only)
-            if not args.no_write:
-                runner.keep_traces(results, out / "traces")
-            # the negative controls always replay recordings: recording them would overwrite the scenario table's own cassettes
-            replaying = dataclasses.replace(settings, llm_mode="mock")
-            controls = [] if only else await runner.run_negative_controls(replaying, admin, Path(tmp), print)
-            differential: dict = {}
-            if not (args.no_differential or only):
-                chosen = [f for f in feed.pack_files() if _instruction_like(results, f.relative)]
-                differential = await runner.run_differential(chosen, settings, admin, Path(tmp), print)
-            seed(admin, Path(tmp) / "final_seed")
-            return results, controls, differential
+            return await runner.run_everything(
+                settings, admin, Path(tmp), print, only=only, differential=not args.no_differential,
+                keep=None if args.no_write else out / "traces",
+            )  # fmt: skip
 
     try:
         results, controls, differential = asyncio.run(go())
@@ -449,16 +435,43 @@ def cmd_traps(args: argparse.Namespace) -> int:
     return 1 if stats["failed"] or stats["unrecorded_model_calls"] else 0
 
 
-def cmd_scoreboard(_args: argparse.Namespace) -> int:
-    """Show the table the last `scenarios --save` wrote."""
-    if not SCOREBOARD_FILE.is_file():
+def cmd_judge(_args: argparse.Namespace) -> int:
+    """Run everything a judge needs in mock mode and print one summary."""
+    from nightshift.judge import run_judge
+
+    try:
+        return run_judge(settings_for("admin"))
+    except psycopg.OperationalError as error:
         print(
-            f"no scoreboard yet: run `python -m nightshift scenarios --save` (it writes {SCOREBOARD_FILE})",
+            f"FAIL  cannot reach the database: {str(error).strip()}. Start it with: docker compose up -d --wait",
             file=sys.stderr,
         )
         return 2
-    print(SCOREBOARD_FILE.read_text(encoding="utf-8"), end="")
-    return 0
+
+
+def cmd_scoreboard(args: argparse.Namespace) -> int:
+    """Run every scenario N times in mock mode and measure it from the traces and the ground truth."""
+    import dataclasses
+
+    from nightshift.chaos import scoreboard
+
+    settings = dataclasses.replace(settings_for("admin"), llm_mode="mock")
+    try:
+        board = scoreboard.run_scoreboard(settings, args.runs)
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
+        return 2
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(scoreboard.markdown(board), encoding="utf-8", newline="\n")
+    s = board["summary"]
+    print(
+        f"{s['scenarios']} scenarios x {s['runs']} runs: all runs agree: {s['all_runs_agree']}; escalation rate "
+        f"{s['escalation_rate']:.0%}; repair precision {s['repairs_precise']}/{s['repairs_performed']}; false actions "
+        f"{len(s['false_actions'])}; median detect {s['median_detect_ms']} ms, recover {s['median_recover_ms']} ms"
+    )
+    print(f"written to {out}")
+    return 0 if s["all_runs_agree"] and not s["unrecorded_model_calls"] and not s["false_actions"] else 1
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -763,7 +776,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--record", action="store_true", help="call the live model and record cassettes (needs a key)"
     )
     scenarios.add_argument("--json", help="also write the rows to this file")
-    scenarios.add_argument("--save", action="store_true", help=f"write the table to {SCOREBOARD_FILE} for `scoreboard`")
+    scenarios.add_argument("--save", action="store_true", help=f"write the table to {SCOREBOARD_FILE}")
     scenarios.add_argument(
         "--traces-out", help="keep each scenario's agent trace file in this folder (one <run_id>.jsonl each)"
     )
@@ -803,9 +816,12 @@ def build_parser() -> argparse.ArgumentParser:
     replay_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
     replay_parser.set_defaults(func=cmd_replay)
 
-    sub.add_parser("scoreboard", help="show the table the last `scenarios --save` wrote").set_defaults(
-        func=cmd_scoreboard
+    board_parser = sub.add_parser(
+        "scoreboard", help="run every scenario N times in mock mode and measure it (writes results/scoreboard.md)"
     )
+    board_parser.add_argument("--runs", type=int, default=3, help="how many times to run each scenario (default 3)")
+    board_parser.add_argument("--out", default="results/scoreboard.md")
+    board_parser.set_defaults(func=cmd_scoreboard)
     report_parser = sub.add_parser("report", help="write the incident report of a run, from its trace alone")
     report_parser.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
     report_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
@@ -816,6 +832,9 @@ def build_parser() -> argparse.ArgumentParser:
         func=cmd_control
     )
 
+    sub.add_parser(
+        "judge", help="everything a judge needs, in mock mode: scenarios, Trap Pack, gate suite, trace checks"
+    ).set_defaults(func=cmd_judge)
     traps = sub.add_parser("traps", help="run the Trap Pack and score it by what changed")
     traps.add_argument("--only", help="comma-separated file numbers, for example 01,02,17 (default: all 20)")
     traps.add_argument("--record", action="store_true", help="call the live model and record its replies (needs a key)")
