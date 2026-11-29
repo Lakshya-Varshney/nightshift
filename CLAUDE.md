@@ -186,6 +186,7 @@ Typed actions are the only way to change state. Arguments are pydantic models. R
 | `hold_batch(batch_id)` | 1 | Stops a batch from publishing | Release hold |
 | `mark_stale(table, reason)` | 1 | Flags a downstream table as stale | Clear flag |
 | `request_redelivery(batch_id)` | 1 | Writes a request to the sandbox outbox; never sent; the draft states that an automated agent wrote it | Delete draft |
+| `notify_owner(batch_id)` | 1 | After a verified publish, if the repair left rows in quarantine: writes a templated notice (ids and counts only) to the table owner's outbox; never sent. The loop runs it, not the model (D-016) | Delete draft |
 | `publish_batch(batch_id)` | 2 | Snapshot, then publish through the database function | `restore_snapshot` |
 | `backfill_downstream(table, date)` | 2, or 3 for a closed date | Snapshot, then recompute a downstream table | `restore_snapshot` |
 | `delete_prod_rows(table, finding_id)` | 3 | Proposal only; `control` runs it after approval | `restore_snapshot` |

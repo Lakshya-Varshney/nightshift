@@ -28,6 +28,8 @@ from nightshift.llm.budget import IncidentBudget, LlmError
 from nightshift.llm.client import Call, LlmClient
 
 MAX_STEPS = 6
+LOOP_ONLY = frozenset({"notify_owner"})
+"""Actions the loop runs itself after a verified publish. The model is never told about them and may not plan them."""
 Cite = Annotated[str, StringConstraints(pattern=r"^h[0-9]{1,2}$")]
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
@@ -54,6 +56,8 @@ class PlanResult:
 def _registry_text() -> str:
     lines = []
     for name, spec in sorted(REGISTRY.items()):
+        if name in LOOP_ONLY:
+            continue
         fields = ", ".join(f"{n}:{_type(f.annotation)}" for n, f in spec.args_model.model_fields.items())
         lines.append(f"- {name} (tier {spec.tier}): {spec.summary} args: {{{fields}}}")
     return "\n".join(lines)
@@ -127,7 +131,7 @@ def validate_plan(out: PlanOut, *, incident_id: str, batch_id: str, diagnosis: D
     steps: list[PlanStep] = []
     for number, item in enumerate(out.steps, start=1):
         spec = REGISTRY.get(item.action)
-        if spec is None:
+        if spec is None or item.action in LOOP_ONLY:
             raise ValueError(f"step {number}: unknown action")
         try:
             args = spec.args_model.model_validate(item.args).model_dump()

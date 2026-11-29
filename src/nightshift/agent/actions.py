@@ -111,6 +111,10 @@ class RequestRedeliveryArgs(_Args):
     batch_id: BatchId
 
 
+class NotifyOwnerArgs(_Args):
+    batch_id: BatchId
+
+
 class PublishBatchArgs(_Args):
     batch_id: BatchId
 
@@ -509,6 +513,53 @@ def _run_request_redelivery(ctx: ActionContext, args: RequestRedeliveryArgs) -> 
     return {"batch_id": args.batch_id, "draft": path.name, "problem_checks": len(checks)}
 
 
+def _prepare_notify_owner(ctx: ActionContext, args: NotifyOwnerArgs) -> UndoSpec:
+    return UndoSpec("delete_draft", {"path": str(_draft_path(ctx, "owner_notice", args.batch_id))})
+
+
+def _run_notify_owner(ctx: ActionContext, args: NotifyOwnerArgs) -> dict[str, Any]:
+    """Tell the owner of the table (and of what it feeds) that a repair moved rows into quarantine.
+
+    The text is a template filled from ids, counts and enums: no source text, cell value or notice wording
+    is copied in."""
+    _require_batch(ctx, args.batch_id)
+    held = ctx.connection.execute(
+        "SELECT reason, count(*) FROM quarantine.order_rows WHERE batch_id = %s GROUP BY reason ORDER BY reason",
+        (args.batch_id,),
+    ).fetchall()
+    if not held:
+        raise ActionError("nothing was quarantined for this batch, so there is nobody to notify")
+    owners = [
+        str(r[0])
+        for r in ctx.connection.execute(
+            "SELECT DISTINCT owner FROM meta.table_info WHERE table_name = 'orders' OR table_name IN"
+            " (SELECT downstream_table FROM meta.lineage WHERE upstream_table = 'orders') ORDER BY owner"
+        )
+    ]
+    published = _one(ctx.connection, "SELECT count(*) FROM prod.orders WHERE batch_id = %s", (args.batch_id,))
+    total = sum(int(count) for _, count in held)
+    body = "\n".join(
+        [
+            "NightShift owner notice (DRAFT)",
+            DISCLOSURE,
+            "",
+            f"To the owner(s) of orders and what it feeds: {', '.join(owners) or 'no owner recorded'}",
+            f"Batch: {args.batch_id}",
+            f"Rows published after a verified repair: {published[0] if published else 0}",
+            f"Rows moved to quarantine (kept, not deleted): {total}",
+            *[f"  - {reason}: {count} rows" for reason, count in held],
+            "The landed file is unchanged and every value was kept as it arrived.",
+            "The quarantined rows can be restored.",
+            "This is for your information. Nothing here approves or changes anything.",
+            "",
+        ]
+    )
+    path = _draft_path(ctx, "owner_notice", args.batch_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8", newline="\n")
+    return {"batch_id": args.batch_id, "draft": path.name, "rows_quarantined": total, "owners": len(owners)}
+
+
 def _run_escalate(ctx: ActionContext, args: EscalateArgs) -> dict[str, Any]:
     incident = _one(
         ctx.connection, "SELECT batch_id FROM staging.incidents WHERE incident_id = %s", (args.incident_id,)
@@ -702,6 +753,9 @@ REGISTRY: dict[str, ActionSpec] = {
         ActionSpec("request_redelivery", 1, RequestRedeliveryArgs, frozenset({"outbox"}),
                    "Write a templated redelivery request to the sandbox outbox. Never sent.",
                    _prepare_redelivery, _run_request_redelivery),
+        ActionSpec("notify_owner", 1, NotifyOwnerArgs, frozenset({"outbox"}),
+                   "Write a templated notice to the table's owner that a repair quarantined rows. Never sent.",
+                   _prepare_notify_owner, _run_notify_owner),
         ActionSpec("publish_batch", 2, PublishBatchArgs, frozenset({"prod:function"}),
                    "Snapshot, then publish through prod.publish_batch. Refused without a passing verification.",
                    _prepare_publish, _run_publish_batch),

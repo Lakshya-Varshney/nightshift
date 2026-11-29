@@ -45,6 +45,7 @@ FAST_PATH_RULES = frozenset(
         "fp:contracted_rename",
         "fp:utf8_bom",
         "fp:verified_publish",
+        "fp:owner_notice",
         "default:hold_and_escalate",
     }
 )

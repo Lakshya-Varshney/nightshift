@@ -30,7 +30,7 @@ from nightshift.audit.checks import audit_batch
 
 SECTION_8 = {
     "quarantine_rows": 1, "dedupe_batch": 1, "map_column": 1, "cast_column": 1, "normalize_file": 1,
-    "rerun_ingest": 1, "hold_batch": 1, "mark_stale": 1, "request_redelivery": 1,
+    "rerun_ingest": 1, "hold_batch": 1, "mark_stale": 1, "request_redelivery": 1, "notify_owner": 1,
     "publish_batch": 2, "backfill_downstream": 2,
     "delete_prod_rows": 3, "alter_prod_schema": 3, "purge_quarantine": 3,
     "escalate": 0,

@@ -245,7 +245,27 @@ class Agent:
             return self._respond_by_default(
                 incident, path, "the published rows did not add up", rolled_back=True, code="published_mismatch"
             )
+        self._notify_owner_if_rows_were_quarantined(incident, batch)
         return self._close(incident, "published", audit)
+
+    def _notify_owner_if_rows_were_quarantined(self, incident: Incident, batch: str) -> None:
+        """A repair that moved rows to quarantine and then published the rest tells the owner. Best effort: the batch is
+        already verified and published, so a failed notice is traced by the executor but never undoes the publish."""
+        if not incident.recorded:
+            return
+        held = self.work.execute("SELECT count(*) FROM quarantine.order_rows WHERE batch_id = %s", (batch,)).fetchone()
+        if not held or not held[0]:
+            return
+        plan = Plan.create(
+            id=f"plan_{incident.incident_id}_notify",
+            incident_id=incident.incident_id,
+            source="fast_path",
+            steps=[self._step(incident, 1, "notify_owner", {"batch_id": batch}, "fp:owner_notice")],
+        )
+        self._emit(
+            incident, "owner_notice", {"batch_id": batch, "plan_hash": plan.hash}, {"rows_quarantined": int(held[0])}
+        )
+        self.executor.run_plan(plan, incident)
 
     def _respond_by_default(
         self,
