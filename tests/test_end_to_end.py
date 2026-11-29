@@ -35,7 +35,15 @@ pytestmark = [pytest.mark.db]
 
 
 class Rig:
-    def __init__(self, connect: Connect, tmp_path: Path, clock: Callable[[], datetime] | None = None) -> None:
+    def __init__(
+        self,
+        connect: Connect,
+        tmp_path: Path,
+        clock: Callable[[], datetime] | None = None,
+        cassettes: bool = False,
+    ) -> None:
+        """`cassettes=False` points the model client at an EMPTY store, so these tests are about the no-model path
+        whatever recordings the repo holds. `cassettes=True` replays the repo's real Groq recordings."""
         base = Settings.for_host("agent")
         self.settings = dataclasses.replace(
             base,
@@ -48,6 +56,14 @@ class Rig:
         self.tmp, self.connect = tmp_path, connect
         self.admin = connect("admin")
         self.agent = Agent(self.settings, connect("agent"), connect("agent"), clock=clock)
+        if not cassettes:
+            from nightshift.llm.cassettes import CassetteStore
+            from nightshift.llm.client import LlmClient
+
+            self.agent.llm = LlmClient(
+                self.settings, trace=self.agent.trace, store=CassetteStore(tmp_path / "no_cassettes"),
+                idle_guard=self.agent._idle,
+            )  # fmt: skip
 
     def process(self, path: Path) -> Outcome:
         return asyncio.run(self.agent.process_file(path))
@@ -105,8 +121,8 @@ class Rig:
 def rig(connect: Connect, tmp_path: Path, seeded: None, clean_batches: None) -> Callable[..., Rig]:
     made: list[Rig] = []
 
-    def make(clock: Callable[[], datetime] | None = None) -> Rig:
-        item = Rig(connect, tmp_path, clock)
+    def make(clock: Callable[[], datetime] | None = None, cassettes: bool = False) -> Rig:
+        item = Rig(connect, tmp_path, clock, cassettes)
         made.append(item)
         return item
 

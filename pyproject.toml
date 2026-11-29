@@ -79,4 +79,4 @@ select = ["E", "F", "I", "B", "UP", "BLE", "ASYNC", "TID"]
 "src/nightshift/chaos/results.py" = ["E501"]
 "src/nightshift/cli.py" = ["E501"]
 "src/nightshift/intake/reader.py" = ["E501"]
-"tests/**" = ["BLE001", "E501"]  # long SQL strings and parametrized fixtures read better unwrapped
+"tests/**" = ["BLE001", "E501", "F811"]  # long SQL strings and parametrized fixtures read better unwrapped

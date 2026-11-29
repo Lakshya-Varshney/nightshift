@@ -77,13 +77,18 @@ SYSTEM = (
     "nothing else: a verifier then publishes. To give up safely, give hold_batch then escalate.\n"
     "- There is no action that changes units, scale, currency, timezone, values or raw files. If the diagnosis needs one, "
     "hold_batch then escalate.\n"
-    "- batch_id is always the incident batch. finding_id values come from the findings list.\n"
+    "- batch_id is always the incident batch and incident_id is always the incident id given in the input. finding_id "
+    "values come from the findings list.\n"
+    "- Never include publish_batch: after a repair the verifier checks the batch and publishes it by itself.\n"
+    "- If the evidence shows a problem none of the listed actions repairs (values, units, time, a swapped or unknown "
+    "column), do not guess a repair: hold_batch, then escalate.\n"
     'Reply with ONE JSON object only: {"steps": [{"action": <name>, "args": {...}, "cites": ["h1"]}]}. At most 6 steps.'
 )
 
 
-def _input(batch_id: str, findings: list[Finding], unmapped: list[str], diagnosis: Diagnosis) -> str:
+def _input(incident_id: str, batch_id: str, findings: list[Finding], unmapped: list[str], diagnosis: Diagnosis) -> str:
     body = {
+        "incident_id": incident_id,
         "batch_id": batch_id,
         "supported": [
             {"id": h.id, "failure_class": h.failure_class.value, "params": h.params, "confidence": h.confidence}
@@ -164,7 +169,7 @@ async def plan_repair(
 ) -> PlanResult:
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM},
-        {"role": "user", "content": _input(batch_id, findings, unmapped, diagnosis)},
+        {"role": "user", "content": _input(incident_id, batch_id, findings, unmapped, diagnosis)},
     ]
     calls = 0
     for attempt in (1, 2):

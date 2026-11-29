@@ -183,12 +183,13 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
     calls = [e for e in events if e.tool == "chat_completion"]
     cost = sum(int((e.tokens or {}).get("cost_micro_usd", 0)) for e in calls)
     family = EXPECTED[name]
+    problems = [str(e.result)[:200] for e in calls if e.outcome == "error"]
     ok, verdict = judge(family, result, changed, any(e.tool == "open_incident" for e in events))
     if family == "repair" and result == "escalated" and _path(events) == "no model":
         verdict = "correct: safe escalation (no recorded model response)"
     return Row(
         name, scenario.expected_outcome, family, result, _path(events), _reason(events), verdict, ok,
-        len(calls), cost, changed,
+        len(calls), cost, changed, problems,
     )  # fmt: skip
 
 
@@ -225,7 +226,11 @@ def table(rows: list[Row]) -> str:
         f"{good}/{len(rows)} correct against the ground truth; {reasoned} went through diagnoser+planner; "
         f"{resolved} repair scenario(s) resolved by a verified repair; model cost ${spent:.4f}"
     )
-    reasons = [f"  {r.scenario}: {r.reason}" for r in rows if r.result == "escalated" and r.reason]
+    reasons = [
+        f"  {r.scenario}: {r.reason}" + (f" [model errors: {'; '.join(r.notes)}]" if r.notes else "")
+        for r in rows
+        if r.result == "escalated" and r.reason
+    ]
     if reasons:
         lines += ["", "escalation reasons:", *reasons]
     return "\n".join(lines)

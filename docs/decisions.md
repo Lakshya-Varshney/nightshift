@@ -101,3 +101,27 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Why:** There is no model yet, so there is no hypothesis to check, and no budget to spend.
 - **Rubric lines:** Reliability, honest docs.
 - **Given up:** A planner plugged in today would bypass R4 and R5 until they are built; the gate refuses any step without a deterministic rule id, so it cannot happen by accident.
+
+## D-013: The model proposes, the gate and the verifier decide (gate v2)
+
+- **When:** 2026-11-29.
+- **What:** R4 now accepts a model plan only if it cites a hypothesis with status `supported`, confidence of at least 0.7 and at least one evidence item, and every evidence item is the id of a real tool-result trace event of that incident. A model plan cannot borrow a fast-path rule id. R5 raises a step to tier 3 when it would move more than 20% of a batch, and denies a publish into a critical table without a passed soak. R9 denies any step that cites or carries a claim id. R6 (rate caps) is still not built; the per-incident model budget lives in `llm/budget.py`. The planner may not be the one to publish: the loop publishes after the verifier and the soak pass.
+- **Why:** Autonomy has to rest on deterministic evidence, not on the model's confidence or its say-so.
+- **Rubric lines:** Autonomy, Reliability, guardrails bonus.
+- **Given up:** The null spike (25%) and the type change (30%) cannot be auto-repaired: they exceed the blast radius and become tier 3 proposals. That is deliberate.
+
+## D-014: The diagnoser cites evidence by local reference, and code maps it to trace ids
+
+- **When:** 2026-11-29.
+- **What:** The model cites `t1`, `t2`, ... for the tool results of this diagnosis. Code maps each to the trace event id of that tool call, drops references that do not exist, and demotes a `supported` hypothesis with no real evidence to `proposed` before the gate sees it. Conflicts (claim against claim, claim against the data) are found in code and escalate.
+- **Why:** Trace event ids carry the run id, so putting them in prompts would make every request unique and mock mode could never hit a cassette.
+- **Rubric lines:** Reliability, Engineering (replay without a model).
+- **Given up:** The model cannot point at an event outside this diagnosis, by design.
+
+## D-015: Several API keys, reasoning effort, and streamed bad generations (found live)
+
+- **When:** 2026-11-29, after the first live checks against Groq.
+- **What:** `NS_LLM_API_KEY` may hold several keys separated by commas; a 429 or a refused key moves to the next key before any backoff. Every call sends `reasoning_effort` (default `low`). A malformed generation is handled both as an HTTP 400 and as an error event inside a 200 stream.
+- **Why:** Groq reported `json_validate_failed` as an error event inside the stream, with no HTTP status, which the first version of the retry loop did not catch. JSON mode failed intermittently at default reasoning effort (with the same prompt it failed in 2 of 3 and 1 of 3 tries) and succeeded 3 of 3 at `low`. Small samples, but consistent.
+- **Rubric lines:** Reliability.
+- **Given up:** At low reasoning effort the diagnoses may be shallower. The recorded run shows what that costs (see results/scenarios.txt).

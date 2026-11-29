@@ -20,7 +20,7 @@ from nightshift.contracts import Evidence, FailureClass, Hypothesis
 
 Ref = Annotated[str, StringConstraints(pattern=r"^t[0-9]{1,2}$")]
 HypothesisId = Annotated[str, StringConstraints(pattern=r"^h[0-9]{1,2}$")]
-Param = float | int | bool | Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:\-]{1,60}$")]
+Param = float | int | bool | Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:\-]{1,60}$")] | None
 _NAME = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
 
 
@@ -104,7 +104,7 @@ def build_diagnosis(out: LedgerOut, refs: dict[str, str], code_conflicts: list[d
         if status == "supported" and not real_for:
             status = "proposed"  # a confidence number alone never counts
             diagnosis.demoted.append(item.id)
-        params = {k: v for k, v in item.params.items() if _NAME.match(k)}
+        params = {k: v for k, v in item.params.items() if v is not None and _NAME.match(k)}
         diagnosis.hypotheses.append(
             Hypothesis(
                 id=item.id,

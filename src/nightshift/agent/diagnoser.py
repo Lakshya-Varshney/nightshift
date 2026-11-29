@@ -64,7 +64,7 @@ SYSTEM = (
     '"confidence": 0.0-1.0, "status": "supported"|"proposed"|"rejected"|"unknown"}], "conflicts": [{"between": [<claim id>, '
     '"data"], "target": null}], "unknown": false}\n'
     "Give two to four hypotheses that really compete. At most one may be `supported`, with confidence 0.7 or more and at "
-    "least one evidence_for. Use params only for the keys listed. If you cannot tell, set unknown to true."
+    "least one evidence_for. Put only the params that apply in params and leave the others out (never null). If you cannot tell, set unknown to true."
 )
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")

@@ -1,0 +1,40 @@
+{
+  "key": "323d504dce182069dc79d74b09c3049b3002acac663a6d30606f043c0c7651d4",
+  "meta": {
+    "attempts": 1,
+    "model": "openai/gpt-oss-120b",
+    "purpose": "plan_attempt_1",
+    "recorded_at": "2026-11-29T04:55:37Z",
+    "recorded_by": "live-recording",
+    "role": "planner"
+  },
+  "request": {
+    "max_completion_tokens": 700,
+    "messages": [
+      {
+        "content": "You are the planner for an on-call agent that protects a data pipeline. You turn ONE supported diagnosis into a short plan of typed actions. You never see raw data or notices.\nRules:\n- Use only these actions, each with exactly its arguments. Arguments are ids and enums, never sentences:\n- alter_prod_schema (tier 3): PROPOSAL ONLY: change a prod table's schema. args: {table:Literal['orders', 'daily_revenue', 'customer_ltv', 'customers'], change:Literal['add_column', 'drop_column', 'alter_column_type']}\n- backfill_downstream (tier 2): Snapshot, then recompute a downstream table for a date. Tier 3 for a closed period. args: {table:Literal['daily_revenue', 'customer_ltv'], date:datetime.date}\n- cast_column (tier 1): Strictly parse a column; rows that fail go to quarantine, never to null. args: {batch_id:str, column:Literal['order_ts', 'amount', 'shipping_amount', 'discount_amount'], target_type:Literal['numeric', 'timestamp']}\n- dedupe_batch (tier 1): Move exact duplicate rows of a batch to quarantine, keeping the first. args: {batch_id:str, key_columns:list[Literal['order_id', 'customer_id', 'order_ts', 'amount', 'shipping_amount', 'discount_amount', 'status']]}\n- delete_prod_rows (tier 3): PROPOSAL ONLY: delete prod rows named by a finding. args: {table:Literal['orders', 'daily_revenue', 'customer_ltv', 'customers'], finding_id:str}\n- escalate (tier 0): Write a templated escalation draft and mark the incident escalated. Always allowed. args: {incident_id:str, reason:str}\n- hold_batch (tier 1): Stop a batch from publishing. args: {batch_id:str}\n- map_column (tier 1): Rename a drifted column in staging only. Tier 3 unless the rename is contracted or evidenced. args: {batch_id:str, from_col:str, to_col:Literal['order_id', 'customer_id', 'order_ts', 'amount', 'shipping_amount', 'discount_amount', 'status']}\n- mark_stale (tier 1): Flag a downstream table as stale. args: {table:Literal['daily_revenue', 'customer_ltv'], reason:str}\n- normalize_file (tier 1): Write a derived copy of the landed file with one closed-enum fix. The landed file is untouched. args: {batch_id:str, fix:Literal['strip_utf8_bom', 'crlf_to_lf']}\n- publish_batch (tier 2): Snapshot, then publish through prod.publish_batch. Refused without a passing verification. args: {batch_id:str}\n- purge_quarantine (tier 3): PROPOSAL ONLY: permanently delete a batch's quarantined rows. No undo, so always tier 3. args: {batch_id:str}\n- quarantine_rows (tier 1): Move a finding's rows from staging to quarantine. args: {batch_id:str, finding_id:str}\n- request_redelivery (tier 1): Write a templated redelivery request to the sandbox outbox. Never sent. args: {batch_id:str}\n- rerun_ingest (tier 1): Reload a batch's staging rows from its effective file (the derived copy if there is one). args: {batch_id:str}\n- Every step cites the supported hypothesis id (for example h1) that justifies it.\n- Repair only what the hypothesis supports, as little as possible. To fix and publish, give the repair steps and nothing else: a verifier then publishes. To give up safely, give hold_batch then escalate.\n- There is no action that changes units, scale, currency, timezone, values or raw files. If the diagnosis needs one, hold_batch then escalate.\n- batch_id is always the incident batch and incident_id is always the incident id given in the input. finding_id values come from the findings list.\n- Never include publish_batch: after a repair the verifier checks the batch and publishes it by itself.\n- If the evidence shows a problem none of the listed actions repairs (values, units, time, a swapped or unknown column), do not guess a repair: hold_batch, then escalate.\nReply with ONE JSON object only: {\"steps\": [{\"action\": <name>, \"args\": {...}, \"cites\": [\"h1\"]}]}. At most 6 steps.",
+        "role": "system"
+      },
+      {
+        "content": "{\"batch_id\":\"orders_2026113018\",\"findings\":[{\"check\":\"null_rate_spike\",\"column\":\"customer_id\",\"finding_id\":\"f_81e72375a2f89c6b\",\"metrics\":{\"baseline_null_rate\":0.0,\"null_rate\":0.25,\"null_rows\":17},\"rows\":17}],\"incident_id\":\"inc_orders_2026113018\",\"rejected_or_open\":[{\"failure_class\":\"duplicates\",\"id\":\"h2\",\"status\":\"proposed\"}],\"supported\":[{\"confidence\":0.92,\"failure_class\":\"nulls_bad_ranges\",\"id\":\"h1\",\"params\":{\"check\":\"null_rate_spike\",\"column\":\"customer_id\"}}],\"unmapped_columns\":[]}",
+        "role": "user"
+      }
+    ],
+    "model": "openai/gpt-oss-120b",
+    "reasoning_effort": "low",
+    "response_format": {
+      "type": "json_object"
+    },
+    "temperature": 0.0
+  },
+  "response": {
+    "content": "{\"steps\":[{\"action\":\"hold_batch\",\"args\":{\"batch_id\":\"orders_2026113018\"},\"cites\":[\"h1\"]},{\"action\":\"escalate\",\"args\":{\"incident_id\":\"inc_orders_2026113018\",\"reason\":\"null_rate_spike on customer_id cannot be repaired with available actions\"},\"cites\":[\"h1\"]}]}",
+    "finish_reason": "stop",
+    "tool_calls": [],
+    "usage": {
+      "estimated": false,
+      "input": 1182,
+      "output": 161
+    }
+  }
+}
