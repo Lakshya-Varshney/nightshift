@@ -121,11 +121,22 @@ services:
       NS_READER_PRICE_INPUT: ${NS_READER_PRICE_INPUT:-0.075}
       NS_READER_PRICE_OUTPUT: ${NS_READER_PRICE_OUTPUT:-0.30}
       NS_KILL_POLL_SECONDS: ${NS_KILL_POLL_SECONDS:-5}
+      NS_KILL_ACK_GRACE_SECONDS: ${NS_KILL_ACK_GRACE_SECONDS:-1}
+      NS_APPROVAL_TTL_SECONDS: ${NS_APPROVAL_TTL_SECONDS:-3600}
+      NS_BUDGET_STEPS: ${NS_BUDGET_STEPS:-25}
+      NS_BUDGET_MODEL_CALLS: ${NS_BUDGET_MODEL_CALLS:-15}
+      NS_BUDGET_TOKENS: ${NS_BUDGET_TOKENS:-60000}
+      NS_BUDGET_SECONDS: ${NS_BUDGET_SECONDS:-600}
+      NS_RATE_CAP_ACTIONS_PER_DAY: ${NS_RATE_CAP_ACTIONS_PER_DAY:-20}
+      NS_CIRCUIT_BREAKER_FAILURES: ${NS_CIRCUIT_BREAKER_FAILURES:-3}
+      NS_CONTROL_HOST: 0.0.0.0  # inside the container; the published port below is localhost only
       NS_TRACES_DIR: /data/traces
+      NS_OUTBOX_DIR: /data/outbox
+    # Localhost only: the page can stop the agent and approve actions, so it is not published to the network.
     ports:
-      - "${NS_CONTROL_PORT:-8088}:8088"
+      - "127.0.0.1:${NS_CONTROL_PORT:-8088}:8088"
     volumes:
-      - ./traces:/data/traces:ro
+      - ./traces:/data/traces
     healthcheck:
       test: ["CMD", "python", "-m", "nightshift", "up-check", "--role", "control", "--http"]
       interval: 10s

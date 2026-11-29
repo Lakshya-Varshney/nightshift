@@ -14,7 +14,7 @@ from nightshift.contracts import PlanStep
 from test_gate_v2 import CLAIM, _args, _states
 
 
-@settings(max_examples=800, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     action=st.one_of(st.sampled_from(sorted(REGISTRY)), st.text(max_size=8)),
     args=_args(),

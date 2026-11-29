@@ -150,3 +150,32 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Why:** The suite opened 832 connections at about 17 ms each and waited three seconds of real soak in two tests, which put it at 67 seconds against the 60 second target.
 - **Rubric lines:** Engineering.
 - **Given up:** A test that leaves a session-level setting behind could leak into the next one; the pool rolls back and resets autocommit but does not reset every session variable. The three files that change sessions opt out.
+
+## D-019: The control plane runs approved tier 3 actions, so it may write staging and quarantine
+
+- **When:** 2026-11-29.
+- **What:** `ns_control` gets SELECT, INSERT, UPDATE and DELETE on `staging` and `quarantine` (it had SELECT and quarantine DELETE), SELECT and INSERT on the new `control.approval_snapshots`, and `control.approvals` gains the columns it needs to prove a plan was not changed (`plan`, `proposal_event_id`, `batch_id`, `incident_id`, `decided_at`, `consumed_at`, `note`). It still cannot publish, write `raw`, or modify `control.trace` and `control.kill_signals`; `tests/test_db_roles.py` pins both lists.
+- **Why:** The tier 3 proposals that actually occur are the agent's own repairs (quarantine, dedupe, cast, map) raised from tier 1 by the blast-radius rule. Only the control plane may run them after a human approves, so it needs the same write access the agent had to those two schemas.
+- **How an approval runs:** the agent can only INSERT into the trace, so a proposal is a `propose_approval` event carrying the full plan; control copies it into `control.approvals` after verifying the run's hash chain. Dispatch re-derives the plan hash from the stored plan, compares it with the plan in the trace, and consumes the approval atomically on the database clock (`UPDATE ... WHERE status = 'approved' AND expires_at > now()`) before anything runs. Then a snapshot of the rows the action may change, the action in one transaction, and a traced post-action verification. After an approved action the batch stays held: publishing is a separate step that needs its own verification, so an approval is never a back door around the verifier and the soak.
+- **Given up:** `alter_prod_schema` is still never run by an approval (a human migration). A wider control role is a larger blast radius if the control plane is compromised; it has no LLM key and listens on localhost only.
+
+## D-020: The kill acknowledgment, and what the kill cannot interrupt
+
+- **When:** 2026-11-29.
+- **What:** The sequence is the section 12 order: persist and NOTIFY in one transaction, commit `NOLOGIN`, then a short bounded wait (`NS_KILL_ACK_GRACE_SECONDS`) for the agent's `kill_ack` trace event, then `pg_terminate_backend(pid, 5000)` swept until the same query returns nothing. The agent writes its `stopped` events through its own connections, which the terminate would cut, so it acknowledges after it has unwound; a rogue process never acknowledges, so the grace is spent and it is terminated anyway. The acknowledgment is matched by signal id, never by timestamp: the agent, control and Postgres may be on three clocks.
+- **Why:** Terminating first would lose the `stopped` events the brief asks for; revoking last would let a connection slip in between.
+- **Limit, stated plainly:** the agent's database calls are synchronous psycopg inside async code, so while one runs the event loop is blocked and the listener cannot act. A kill that lands then waits for the call to return, and the revoke layer terminates the session regardless. A statement inside one transaction (every action's run, and the publish function) is rolled back by the termination, so prod is unchanged.
+- **Rubric lines:** Kill Switch bonus, Reliability.
+
+## D-021: No test-suite time target
+
+- **When:** 2026-11-29, after reading the live brief at agentwarehack.com/brief.
+- **What:** The 60 second target for the test suite is dropped. The brief asks judges to be able to set the project up from the README in under 15 minutes, to run the Trap Pack, and to read the trace; it asks nothing of the suite's speed, and the judge path is a separate command. The suite stays one default run; only tests that need a literal 5 s or 10 s window are `slow`.
+- **Why:** Trading end-to-end kill, approval, dashboard and replay tests for speed would remove exactly the evidence the safety bonuses are judged on.
+- **Given up:** A slower local loop. The connection pool and the soak default stay because they cost nothing in coverage.
+
+## D-022: Replay re-runs what can be re-run, and says what it cannot
+
+- **When:** 2026-11-29.
+- **What:** `python -m nightshift replay <run_id>` re-decides every gate decision from the step and a recorded slice of the state (a property test proves the slice decides exactly like the full state), rebuilds the diagnoser's ledger and the planner's plan from the model's recorded replies with no model call, and re-derives the auditor's file-level findings from the receipt (or the derived copy that existed at that moment). It writes nothing: the connection is read-only and the replay emits no trace. The auditor's value checks read live staging and baselines that later steps change, so they are not re-run, and the report says so. A trace from before gate events recorded their inputs is reported as "older format", never as zero differences.
+- **Check:** replaying every scenario run the results runner makes reports zero differences, and tampering tests show that a changed decision, a changed model reply or an edited event is reported.

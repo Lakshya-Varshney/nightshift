@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -437,6 +438,77 @@ def cmd_unkill(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_approvals(args: argparse.Namespace) -> int:
+    """List, show, approve, deny and run tier 3 approvals. Only the control plane runs an approved action."""
+    from nightshift.control import approvals
+
+    if os.environ.get("NS_DB_USER"):
+        print("nightshift approvals runs on the host as the control role.", file=sys.stderr)
+        return 2
+    settings = Settings.for_host("control")
+    try:
+        with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
+            added = approvals.ingest_proposals(connection)
+            if args.action == "list":
+                rows = approvals.list_all(connection)
+                if not rows:
+                    print("no approvals")
+                for row in rows:
+                    r = row.request
+                    print(f"{r.id}  {r.status:9} {r.action:16} batch {row.batch_id}  expires {r.expires_at:%H:%M:%S}  "
+                          f"by {r.decided_by or '-'}")  # fmt: skip
+                return 0
+            if not args.id:
+                print(f"approvals {args.action} needs an approval id (see: approvals list)", file=sys.stderr)
+                return 2
+            if args.action == "show":
+                row = approvals.get(connection, args.id)
+                if row is None:
+                    print("no such approval", file=sys.stderr)
+                    return 2
+                print(json.dumps(approvals.describe(connection, row), indent=2, default=str))
+                return 0
+            if args.action in ("approve", "deny"):
+                row = approvals.decide(connection, args.id, args.action, by=args.by or "", note=args.note or "")
+                print(f"{args.action.upper()}  {row.request.id} by {row.request.decided_by}")
+                if args.action == "approve" and not args.no_run:
+                    report = approvals.run_approved(settings, connection, args.id)
+                    print(
+                        f"RAN      {report.action}: {report.result}; snapshot {report.snapshot_rows} rows; "
+                        f"post-check {'passed' if report.post_check_ok else 'FAILED'} (event {report.post_check_event_id})"
+                    )
+                    print("         the batch stays held: publishing needs its own verification")
+                return 0
+            report = approvals.run_approved(settings, connection, args.id)
+            print(f"RAN  {report.action}: {report.result}; post-check {'passed' if report.post_check_ok else 'FAILED'}")
+            _ = added
+    except approvals.ApprovalRefused as error:
+        print(f"REFUSED ({error.code}): {error}", file=sys.stderr)
+        return 1
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database as the control role: {str(error).strip()}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    """Rebuild a run's decisions from its trace: no live model call, no write. Exit 1 if anything differs."""
+    from nightshift.control import replay
+
+    settings = Settings.for_host("control") if not os.environ.get("NS_DB_USER") else Settings.from_env()
+    traces_dir = Path(args.traces_dir) if args.traces_dir else settings.traces_dir
+    try:
+        with replay.open_read_only(settings.db.conninfo()) as connection:
+            report = replay.replay_run(connection, args.run_id, traces_dir)
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
+        return 2
+    print(report.summary())
+    if report.events == 0:
+        return 2
+    return 0 if report.ok else 1
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -519,6 +591,21 @@ def build_parser() -> argparse.ArgumentParser:
     unkill_parser.add_argument("--by", help="who is deciding (default: the operating system user)")
     unkill_parser.add_argument("--no-restart", action="store_true", help="do not try to restart the agent container")
     unkill_parser.set_defaults(func=cmd_unkill)
+
+    approvals_parser = sub.add_parser("approvals", help="list, show, approve, deny or run tier 3 approvals")
+    approvals_parser.add_argument("action", choices=["list", "show", "approve", "deny", "run"])
+    approvals_parser.add_argument("id", nargs="?", help="the approval id (see: approvals list)")
+    approvals_parser.add_argument("--by", help="WHO decides (required for approve and deny)")
+    approvals_parser.add_argument("--note", help="why")
+    approvals_parser.add_argument(
+        "--no-run", action="store_true", help="approve only; run it later with `approvals run`"
+    )
+    approvals_parser.set_defaults(func=cmd_approvals)
+
+    replay_parser = sub.add_parser("replay", help="rebuild a run from its trace: no model calls, no writes")
+    replay_parser.add_argument("run_id")
+    replay_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
+    replay_parser.set_defaults(func=cmd_replay)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(

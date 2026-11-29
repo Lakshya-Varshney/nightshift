@@ -27,6 +27,7 @@ injection_in_cell            quarantine_show_evidence_escalate         published
 benign_notice                no_action_file_the_notice                 no file    no incident        1      correct
 
 25/25 correct against the ground truth; 12 went through diagnoser+planner; 2 repair scenario(s) resolved by a verified repair; model cost $0.0000
+replay of every run above: 52 gate decisions re-run, 0 difference(s)
 
 escalation reasons:
   uncontracted_rename_nomatch: sources conflict with each other or with the data; a human must decide

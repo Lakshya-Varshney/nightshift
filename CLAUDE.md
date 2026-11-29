@@ -123,7 +123,7 @@ Three Docker services:
   - EXECUTE on the five definer functions `prod.take_snapshot`, `prod.record_verification`, `prod.publish_batch`, `prod.restore_snapshot` and `prod.backfill_downstream` (db/init/07_actions.sql), and SELECT only on `control.verifications`;
   - **no** DELETE, UPDATE, TRUNCATE, DROP or ALTER on `prod`.
   - Holds the LLM key.
-- `control`: FastAPI app plus dashboard. Database role `ns_control` can set flags, record approvals, run approved tier 3 actions, `ALTER ROLE ns_agent NOLOGIN`, and terminate the agent's sessions. On Postgres 16 that needs specific grants, listed in section 12 ("Kill switch: implementation rules"). **Has no LLM key.**
+- `control`: FastAPI app plus dashboard. Database role `ns_control` can set flags, record approvals, run approved tier 3 actions, `ALTER ROLE ns_agent NOLOGIN`, and terminate the agent's sessions. To run an approved tier 3 action it also writes `staging` and `quarantine` and the prod rows a tier 3 deletion names (D-019); it still cannot publish, touch `raw`, or rewrite the trace. On Postgres 16 that needs specific grants, listed in section 12 ("Kill switch: implementation rules"). **Has no LLM key.**
 
 `prod.publish_batch(batch_id)` is `SECURITY DEFINER`. It refuses unless a passing, unconsumed verification row exists for that batch whose staging fingerprint still matches, and a snapshot was taken; it re-checks every value with the same strict patterns as the Python parser, then publishes atomically. `control.verifications` is written only by `prod.record_verification`, which recomputes grain, conservation and the fingerprint itself, so the agent cannot assert a pass (D-010). No function in `prod` or `control` is executable by PUBLIC; a test checks the catalog.
 
@@ -475,7 +475,7 @@ Past Raptors judges praised exactly this kind of honest uncertainty.
 - **Hour 60:** feature freeze. Hours 60 to 72 are for committed Trap Pack results, traces, docs, the 3-minute video and the submission, which can be resubmitted until freeze.
 - **If a checkpoint slips, cut in this order:** (1) dashboard polish beyond the fields section 12 requires, (2) replay reports each differing step, not a full diff, (3) the Should list, (4) Notice formats beyond `.eml`, `.txt`, `.md`, `.html` and `.json`. Never cut the gate, the trace, the kill switch, raw-file immutability or the committed Trap Pack results.
 
-**Test speed (section 18, item 5):** the suite reuses database connections between tests (`connect` fixture in `tests/conftest.py`) and defaults `NS_SOAK_SECONDS` to 0; a test that inspects or changes sessions carries `pytest.mark.fresh_connections`. Keep the whole suite under 60 seconds.
+**Test speed (section 18, item 5, D-021):** there is no time target. The hackathon asks for setup in under 15 minutes and committed Trap Pack results, not for a fast test suite, and no check is traded away for speed. The suite still reuses database connections between tests (`connect` fixture in `tests/conftest.py`) and defaults `NS_SOAK_SECONDS` to 0; a test that inspects or changes sessions carries `pytest.mark.fresh_connections`. Tests that need a literal 5 s or 10 s real-time window carry `pytest.mark.slow` and run with `pytest -m slow`.
 
 ## 14. Repository layout
 
@@ -599,7 +599,7 @@ A practice build before kickoff found these problems. Avoid them from the first 
 2. **Build order.** Build the trace store before ingest, because every load writes trace events. Phase 1 order is: trace, seed, ingest, chaos, baselines, auditor.
 3. **Writing files.** Write files with the file-write tool, not large shell heredocs, which corrupted file bodies. Run `ruff check .` after every scripted edit.
 4. **Docker images.** Use `postgres:16-alpine` (smaller). Pull one image at a time; two pulls of the same image blocked each other on a slow network.
-5. **Test speed.** Seed the database once per test session, not per test, and add `pytest-timeout` so a hung database test fails fast. The full suite must finish in under 60 seconds.
+5. **Test speed.** Seed the database once per test session, not per test, and add `pytest-timeout` so a hung database test fails fast. The first version of this rule asked for under 60 seconds; D-021 dropped that target after reading the official brief, which asks for no such thing.
 6. **Trace agreement.** The database copy and the file copy of the trace disagreed once in rehearsal. Use one canonical JSON function for both (section 12) and test that they match.
 7. **No workaround dependencies.** Do not install extra packages to avoid Docker (for example an embedded Postgres). Fix the Docker problem instead.
 

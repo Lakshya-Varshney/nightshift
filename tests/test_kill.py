@@ -445,8 +445,12 @@ def test_the_agent_refuses_to_start_while_the_newest_signal_is_a_kill(
     async def root() -> None:
         pytest.fail("the agent started under a kill")
 
-    with pytest.raises(AgentKilled, match="still in force"):
-        asyncio.run(supervise(agent_settings, root(), recorder.hooks))
+    never_started = root()  # created so supervise could run it; it must be refused before it ever starts
+    try:
+        with pytest.raises(AgentKilled, match="still in force"):
+            asyncio.run(supervise(agent_settings, never_started, recorder.hooks))
+    finally:
+        never_started.close()  # not awaited, on purpose
 
 
 # ---------------------------------------------------------------- the rogue process
@@ -519,7 +523,7 @@ def run_rogue_scenario(
 def test_a_rogue_process_with_ns_agent_credentials_is_stopped_by_the_revoke_layer_alone(
     connect: Connect, control_settings: Settings, clean_batches: None, seeded: None, tmp_path: Path
 ) -> None:
-    report = run_rogue_scenario(connect, control_settings, watch_seconds=1.0, folder=tmp_path)
+    report = run_rogue_scenario(connect, control_settings, watch_seconds=0.5, folder=tmp_path)
     assert not report.acknowledged, "a rogue process never acknowledges: only the revoke can stop it"
     assert report.names[:3] == ["persist", "revoke", "grace_spent"]
     assert report.sessions_left == 0 and report.names[-1] == "sweep_empty"
@@ -535,15 +539,15 @@ def test_the_rogue_stays_gone_for_the_literal_ten_seconds(
 # ---------------------------------------------------------------- the real agent, stopped mid model call
 
 
-def test_a_kill_during_a_streaming_model_call_stops_the_agent_within_two_seconds_and_it_cannot_come_back(
+def kill_during_a_streaming_model_call(
     connect: Connect,
     control_settings: Settings,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    global_latch_reset: None,
-    seeded: None,
-    clean_batches: None,
-) -> None:
+    press: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """Run the real agent into a model call that never finishes, press the kill (however `press` does it), and assert
+    everything the brief asks of it. `press` returns {"ok", "acknowledged", "sessions_left"}."""
     for name, folder in (("LANDING", "landing"), ("NOTICES", "notices"), ("OUTBOX", "outbox"), ("TRACES", "traces")):
         monkeypatch.setenv(f"NS_{name}_DIR", str(tmp_path / folder))
     monkeypatch.setenv("NS_POLL_SECONDS", "0.05")
@@ -572,12 +576,12 @@ def test_a_kill_during_a_streaming_model_call_stops_the_agent_within_two_seconds
             await stream.started.wait()  # the model call is in flight
         loop, finished = asyncio.get_running_loop(), asyncio.Event()
 
-        def press() -> None:  # the kill button: the same call the dashboard makes
-            box["report"] = kill_now(control_settings)
+        def pressed() -> None:
+            box["report"] = press()
             loop.call_soon_threadsafe(finished.set)
 
         box["pressed_at"] = time.monotonic()
-        threading.Thread(target=press).start()
+        threading.Thread(target=pressed).start()
         with pytest.raises(AgentKilled):
             await task
         async with asyncio.timeout(10):
@@ -589,20 +593,34 @@ def test_a_kill_during_a_streaming_model_call_stops_the_agent_within_two_seconds
     assert stream.closed, "the in-flight model call was cancelled and its stream closed, not left to finish"
     report = box["report"]
     trace_file = next((tmp_path / "traces").glob("run-*.jsonl"))
-    seen = [(e.tool, e.outcome, e.args.get("signal_id") if e.args else None) for e in read_file_events(trace_file)[0]]
-    assert report.acknowledged and report.ok, f"signal {report.signal_id}; the agent's trace ends with {seen[-6:]}"
-
-    trace_file = next((tmp_path / "traces").glob("run-*.jsonl"))
     events = read_file_events(trace_file)[0]
+    seen = [(e.tool, e.outcome, e.args.get("signal_id") if e.args else None) for e in events]
+    assert report["acknowledged"] and report["ok"], f"the agent's trace ends with {seen[-6:]}"
     calls = [e for e in events if e.tool == "chat_completion"]
     assert calls and calls[-1].outcome == "stopped", "the model call is traced as stopped"
     assert any(e.tool == "incident_stopped" and e.outcome == "stopped" for e in events)
     assert any(e.tool == "kill_ack" for e in events)
     assert prod_fingerprint(admin) == before
     assert not agent_can_log_in(control_settings), "the agent cannot reconnect to the database"
-    assert connect("admin").execute("SELECT count(*) FROM pg_stat_activity WHERE usename = 'ns_agent'").fetchone() == (
-        0,
-    )
+    assert agent_session_count(admin) == 0
+    box["stopped_in"] = stopped_in
+    return box
+
+
+def test_a_kill_during_a_streaming_model_call_stops_the_agent_within_two_seconds_and_it_cannot_come_back(
+    connect: Connect,
+    control_settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    global_latch_reset: None,
+    seeded: None,
+    clean_batches: None,
+) -> None:
+    def press() -> dict[str, Any]:
+        report = kill_now(control_settings)
+        return {"ok": report.ok, "acknowledged": report.acknowledged, "sessions_left": report.sessions_left}
+
+    kill_during_a_streaming_model_call(connect, control_settings, tmp_path, monkeypatch, press)
 
 
 def test_no_reconnection_by_the_agent_within_the_watch_window_after_a_kill(

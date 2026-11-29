@@ -369,3 +369,30 @@ def test_no_function_in_prod_or_control_is_executable_by_public(connect: Connect
     assert rows, "expected the definer functions to exist"
     open_to_public = [name for name, is_default, public_entry in rows if is_default or public_entry]
     assert open_to_public == []
+
+
+def test_control_can_write_staging_and_quarantine_to_run_approved_actions_but_nothing_else_it_should_not(
+    connect: Connect,
+) -> None:
+    """D-019: running an approved tier 3 action means the control plane writes what the agent writes. It still cannot
+    publish, touch raw, or rewrite the trace and the kill signals."""
+    control = connect("control", autocommit=False)
+    try:
+        control.execute("SELECT count(*) FROM staging.order_rows").fetchone()
+        control.execute("UPDATE staging.batch_state SET issues = issues WHERE false")
+        control.execute("DELETE FROM quarantine.order_rows WHERE false")
+        control.execute("UPDATE quarantine.order_rows SET reason = reason WHERE false")
+        control.execute("SELECT count(*) FROM control.approval_snapshots").fetchone()
+    finally:
+        control.rollback()
+    for statement in (
+        "INSERT INTO raw.order_rows (batch_id, row_num) VALUES ('x', 1)",
+        "UPDATE control.trace SET saw = saw WHERE false",
+        "DELETE FROM control.kill_signals WHERE false",
+        "SELECT prod.publish_batch('orders_2099010100')",
+    ):
+        with pytest.raises(psycopg.errors.Error):
+            connect("control").execute(statement)
+    agent = connect("agent")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        agent.execute("SELECT count(*) FROM control.approval_snapshots")

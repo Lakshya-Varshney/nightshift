@@ -37,6 +37,7 @@ from nightshift.agent.loop import Agent, Outcome
 from nightshift.chaos.generator import inject
 from nightshift.chaos.scenarios import SCENARIOS
 from nightshift.config import Settings
+from nightshift.control import replay as replay_module
 from nightshift.control.trace import read_file_events
 from nightshift.pipeline.seed import seed
 
@@ -92,6 +93,8 @@ class Row:
     quarantined: int = 0
     notified: bool = False
     unrecorded: int = 0
+    replay_differences: int | None = None
+    replayed_decisions: int = 0
     notes: list[str] = field(default_factory=list)
 
 
@@ -188,6 +191,8 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
             agent.close()
         events = read_file_events(agent.trace.path)[0]
     after = _fingerprint(admin)
+    with replay_module.open_read_only(Settings.for_host("control").db.conninfo()) as reader:
+        replayed = replay_module.replay_run(reader, agent.trace.run_id, run_settings.traces_dir)
     result = outcome.result if outcome else "no file"
     changed = after != before
     calls = [e for e in events if e.tool == "chat_completion"]
@@ -202,7 +207,8 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
         verdict = "correct: safe escalation (no recorded model response)"
     return Row(
         name, scenario.expected_outcome, family, result, _path(events), _reason(events), verdict, ok,
-        len(calls), cost, changed, quarantined, notified, sum(e.outcome == "skipped" for e in calls), problems,
+        len(calls), cost, changed, quarantined, notified, sum(e.outcome == "skipped" for e in calls), len(replayed.differences) + (0 if replayed.chain_ok else 1),
+        replayed.gate_replayed, problems,
     )  # fmt: skip
 
 
@@ -238,6 +244,11 @@ def table(rows: list[Row]) -> str:
     lines.append(
         f"{good}/{len(rows)} correct against the ground truth; {reasoned} went through diagnoser+planner; "
         f"{resolved} repair scenario(s) resolved by a verified repair; model cost ${spent:.4f}"
+    )
+    replay_total = sum(r.replay_differences or 0 for r in rows)
+    lines.append(
+        f"replay of every run above: {sum(r.replayed_decisions for r in rows)} gate decisions re-run, "
+        f"{replay_total} difference(s)"
     )
     missed = sum(r.unrecorded for r in rows)
     if missed:

@@ -64,6 +64,8 @@ class Incident:
     """The incident's validated ledger, as the gate will see it. Set by the diagnoser's code, never by the model."""
     tool_events: frozenset[str] = frozenset()
     """The trace event ids of this incident's real tool results (what evidence must cite)."""
+    diagnosis_event: str | None = None
+    """The trace event of the diagnoser's ledger, named in an approval request next to the tool results."""
 
 
 @dataclass
@@ -105,8 +107,10 @@ class Executor:
         clock: Callable[[], datetime] | None = None,
         limits: Limits | None = None,
         latch: KillLatch | None = None,
+        approval_ttl: timedelta = APPROVAL_TTL,
     ) -> None:
         self.limits = limits or Limits()
+        self.approval_ttl = approval_ttl
         self.latch = latch or KILL_LATCH
         self.connection = connection
         self.trace = trace
@@ -337,20 +341,28 @@ class Executor:
 
     def _propose(self, plan: Plan, step: PlanStep, incident: Incident, gate_event: str) -> ApprovalRequest:
         now = self.clock()
+        cited = [e for c in step.cites if c in incident.hypotheses for e in incident.hypotheses[c].evidence]
+        evidence = list(
+            dict.fromkeys([gate_event, *([incident.diagnosis_event] if incident.diagnosis_event else []), *cited])
+        )
         request = ApprovalRequest(
             id=f"apr_{plan.hash[:12]}_{step.step_id}",
             plan_hash=plan.hash,
             step_id=step.step_id,
             action=step.action,
             args=dict(step.args),
-            evidence_event_ids=[gate_event],
+            evidence_event_ids=evidence,
             requested_at=now,
-            expires_at=now + APPROVAL_TTL,
+            expires_at=now + self.approval_ttl,
         )
         self._emit(
             incident, actor="executor", saw=f"step {step.step_id} is tier 3", decided="proposed for approval, not run",
             tool="propose_approval", args={"step_id": step.step_id, "action": step.action},
-            result=request.model_dump(mode="json"), outcome="skipped",
+            result={
+                **request.model_dump(mode="json"), "plan": plan.model_dump(mode="json"),
+                "incident_id": incident.incident_id, "batch_id": incident.batch_id, "plan_source": plan.source,
+            },
+            outcome="skipped",
         )  # fmt: skip
         return request
 

@@ -77,7 +77,23 @@ CREATE TABLE control.approvals (
                           CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'consumed')),
     decided_by            text,
     post_check_event_id   text,
+    -- What the control plane needs to run the approved action and to prove the plan was not changed:
+    incident_id           text,
+    batch_id              text,
+    plan_source           text,
+    plan                  jsonb       NOT NULL DEFAULT '{}',   -- the FULL plan the hash covers, copied from the trace
+    proposal_event_id     text,                                -- the trace event the proposal came from
+    decided_at            timestamptz,
+    consumed_at           timestamptz,
+    note                  text        NOT NULL DEFAULT '',
     CHECK (expires_at > requested_at)
+);
+
+-- A copy of the rows an approved action may change, taken by the control plane right before it runs the action.
+CREATE TABLE control.approval_snapshots (
+    approval_id text        PRIMARY KEY REFERENCES control.approvals (id),
+    taken_at    timestamptz NOT NULL DEFAULT now(),
+    tables      jsonb       NOT NULL
 );
 
 -- ---------------------------------------------------------------- append-only guard

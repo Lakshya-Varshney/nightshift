@@ -14,8 +14,10 @@
 -- Note: the agent has no SELECT on control.trace, so it must not use INSERT ... RETURNING.
 --
 -- ns_control: no LLM key (that is an environment fact, not a grant). It can set flags, record
--- approvals, run approved tier 3 actions on prod, and revoke and end the agent's sessions
--- (granted in 01_roles.sql).
+-- approvals, run approved tier 3 actions, and revoke and end the agent's sessions (granted in
+-- 01_roles.sql). Running an approved action means it can write staging and quarantine as well as the
+-- prod rows a tier 3 deletion names (D-019). It still cannot publish, rewrite the trace or the kill
+-- signals, or touch raw.
 
 -- ---------------------------------------------------------------- schema access
 GRANT USAGE ON SCHEMA raw, staging, quarantine, prod, meta, control TO ns_agent, ns_control;
@@ -37,9 +39,12 @@ GRANT SELECT ON control.flags TO ns_agent;
 GRANT SELECT ON control.kill_signals TO ns_agent;
 
 -- ---------------------------------------------------------------- ns_control: tables
-GRANT SELECT ON ALL TABLES IN SCHEMA raw, staging, meta TO ns_control;
+GRANT SELECT ON ALL TABLES IN SCHEMA raw, meta TO ns_control;
+-- Approved tier 3 actions that the gate raised from tier 1 (a large blast radius) are the agent's own actions,
+-- run by the control plane after a human approval, so it needs the agent's write access to these two schemas.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA staging, quarantine TO ns_control;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA staging, quarantine TO ns_control;
 -- purge_quarantine is a tier 3 action run by the control plane after approval.
-GRANT SELECT, DELETE ON ALL TABLES IN SCHEMA quarantine TO ns_control;
 -- Approved tier 3 actions on prod (delete_prod_rows, backfills). Never TRUNCATE or DROP.
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA prod TO ns_control;
 
@@ -48,6 +53,7 @@ GRANT SELECT ON control.journal TO ns_control;
 GRANT SELECT, INSERT, UPDATE ON control.flags TO ns_control;
 GRANT SELECT, INSERT ON control.kill_signals TO ns_control;
 GRANT SELECT, INSERT, UPDATE ON control.approvals TO ns_control;
+GRANT SELECT, INSERT ON control.approval_snapshots TO ns_control;
 
 -- ---------------------------------------------------------------- tables created later
 -- Seed and ingest add tables as ns_admin. These defaults give them the same access as above, so
@@ -59,10 +65,11 @@ ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA meta GRANT SELECT ON TABLES
 ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA raw GRANT SELECT, INSERT ON TABLES TO ns_agent;
 ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA raw GRANT SELECT ON TABLES TO ns_control;
 ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA staging GRANT ALL ON TABLES TO ns_agent;
-ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA staging GRANT SELECT ON TABLES TO ns_control;
+ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA staging
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ns_control;
 ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA quarantine GRANT ALL ON TABLES TO ns_agent;
 ALTER DEFAULT PRIVILEGES FOR ROLE ns_admin IN SCHEMA quarantine
-    GRANT SELECT, DELETE ON TABLES TO ns_control;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ns_control;
 -- Any function added later is closed to PUBLIC until it is granted by name. This must NOT say IN SCHEMA:
 -- Postgres executes functions for PUBLIC by default, and a schema-level REVOKE cannot take that global
 -- default away (it can only add to it), so the schema-level form silently did nothing. It is also

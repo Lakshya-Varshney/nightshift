@@ -98,7 +98,12 @@ class Agent:
         self.outbox_dir = outbox_dir or settings.outbox_dir
         self.reports_dir = reports_dir or settings.traces_dir / "reports"
         self.executor = Executor(
-            work, self.trace, self.outbox_dir, clock=self.clock, limits=Limits.from_settings(settings)
+            work,
+            self.trace,
+            self.outbox_dir,
+            clock=self.clock,
+            limits=Limits.from_settings(settings),
+            approval_ttl=timedelta(seconds=settings.approval_ttl_seconds),
         )
         self.sleep = sleep
         self.llm = llm or LlmClient(settings, trace=self.trace, idle_guard=self._idle)
@@ -209,6 +214,7 @@ class Agent:
             return self._respond_by_default(incident, path, f"no diagnosis: {found.reason}", code=code)
 
         diagnosis = found.diagnosis
+        incident.diagnosis_event = found.event_id
         incident.hypotheses = {
             h.id: HypothesisFact(h.status, h.confidence, tuple(e.trace_event_id for e in h.evidence_for))
             for h in diagnosis.hypotheses

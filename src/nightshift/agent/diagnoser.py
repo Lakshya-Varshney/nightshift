@@ -221,7 +221,7 @@ async def diagnose(
             decided="unknown" if diagnosis.unknown else "a supported hypothesis",
             tool="diagnosis",
             args={"batch_id": ctx.batch_id},
-            result=_ledger_summary(diagnosis, out),
+            result=ledger_summary(diagnosis, out),
             outcome="ok",
             incident_id=ctx.incident_id,
         )
@@ -234,7 +234,7 @@ def _finish(out: LedgerOut, ctx: DiagContext, refs: dict[str, str]) -> Diagnosis
     return build_diagnosis(out, refs, code_conflicts)
 
 
-def _ledger_summary(diagnosis: Diagnosis, out: LedgerOut) -> dict[str, Any]:
+def ledger_summary(diagnosis: Diagnosis, out: LedgerOut) -> dict[str, Any]:
     """The whole ledger as the trace records it: every competing hypothesis with its evidence as real event ids."""
     return {
         "hypotheses": [
