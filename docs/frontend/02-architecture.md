@@ -1,0 +1,68 @@
+# Frontend architecture (web/)
+
+Built 2026-11-29 to 2026-11-30 on branch `frontend-v2`. Frontend only: nothing outside `web/`, `scripts/`, `docs/frontend/`, `design/`, `.claude/`, `.mcp.json` and `.gitignore` was changed. The control plane, database, Docker files, tests and `dashboard.html` are untouched (`GET /` on :8088 still returns 200).
+
+## What it is
+
+A Next.js 16 (App Router, TypeScript, Tailwind v4, ESLint, `src/`) app that reads the existing control-plane endpoints through a same-origin proxy and shows them in the "Chain of Custody" identity (`design/*`).
+
+```
+browser -> Next (web/) -- rewrite /ns/:path* --> control plane :8088 (unchanged)
+               |  live mode:     fetch() + ReadableStream with X-NightShift-Token and X-NightShift headers
+               |  snapshot mode: /snapshots/<file> route handler -> web/snapshots/*.json (captured real responses)
+```
+
+| Piece | File |
+| --- | --- |
+| Proxy and `compress: false` | `web/next.config.ts` |
+| Token layer (imported, not copied) | `src/app/globals.css` imports `design/tokens.css`; Tailwind colours bound to tokens in `@theme inline` |
+| Fonts (self-hosted) | `@fontsource/ibm-plex-sans`, `ibm-plex-mono`, `instrument-serif` imported in `src/app/layout.tsx` |
+| Schemas from real shapes | `src/lib/api/schemas.ts` (zod, loose objects) |
+| Derived values | `src/lib/api/derive.ts` (gate word, truncation rule, remaining time, meter level) |
+| SSE parsing and stream with reconnect | `src/lib/api/sse.ts`, `src/lib/api/stream.ts` |
+| Token check, snapshot loader | `src/lib/api/client.ts`, `src/lib/api/snapshot.ts` |
+| State (zustand, nothing persisted) | `src/lib/store/index.ts` |
+| Mode wiring | `src/lib/use-data-source.ts`, `src/lib/config.ts` (`NEXT_PUBLIC_DATA_MODE=live\|snapshot`, default snapshot) |
+| Shell | `src/components/shell/*` (rail, state band, operator toggle and banner, token gate, command palette) |
+| Panels and routes | `src/components/panels/index.tsx`, `src/components/pages.tsx`, `src/app/**/page.tsx` |
+
+## Decisions (each came from evidence)
+
+1. **`compress: false`** in `next.config.ts`. With compression, the proxy buffers SSE (lag 1.2 to 6.2 s). `tests/live-sse.spec.ts` fails if events arrive batched; proven to fail with `compress: true` (lags 5908, 4182, 2714, 1268 ms).
+2. **`fetch()` streaming, not `EventSource`.** `EventSource` cannot send headers, which would put the token in the URL. ESLint bans `EventSource`.
+3. **The token lives in memory only.** Typed into a password field, held in a zustand store with no `persist`. Not in a URL, storage, cookie, env var, the bundle or snapshots. A reload forgets it (tested, including a scan of every script the page loaded).
+4. **Read-only.** There is no POST helper in the client. A live test fails if any non-GET request is sent.
+5. **Operator mode is a store and a banner only.** Off at load, never persisted, live mode only, solid amber banner, typed `by` and `reason` required by `canWrite()`. No write buttons exist, because the approve, deny, kill and unkill response shapes were never observed.
+6. **`cacheComponents` and `partialPrefetching` removed** from the generated config. With `cacheComponents` on, Next 16 dev logged a console error (`Could not validate that a segment in your UI has instant navigation`) and fired its stack-frame POST in live mode; this app is a client-rendered console and gains nothing from it.
+7. **Rail width 196px** (`globals.css` override of `--rail-w`). `design/tokens.css` says 132px, which clipped "Decisions and approvals" and wrapped the key hints. `design/` was not edited for this; the override is documented here.
+8. **`turbopack.root` is the repo root** so `design/tokens.css` can be imported from `web/src/app/globals.css`.
+9. **Snapshots are served by a route handler** (`src/app/snapshots/[file]/route.ts`, allowlisted file names) from `web/snapshots/`, which stays gitignored. A fresh clone has none, so snapshot mode shows an error frame with the capture command. Un-ignoring them is a decision for the owner (scan: `node scripts/capture-snapshots.mjs scan web/snapshots`).
+
+## Real-shape rules implemented
+
+- Gate word: `allowed` gives `ALLOWED`; otherwise `NEEDS APPROVAL` only when an approval with the same `incident_id` and `action` is pending, `APPROVAL <status>` when it is not, else `DENIED`. `gate[].outcome` (`ok` or `denied`) is shown as received.
+- `rule_ids`: allowed rows show one collapsed `R1-R9 checked` control; denied rows list only the failing rules.
+- Truncation: a value is cut only if it is a **string ending in `...`**; complete `args` and `result` are objects.
+- Approval `evidence[]` items are event summaries with real event ids (`evt <id>` chips); `plan_steps[]` are `{step_id, action, args, cites}`.
+- A gate row links to its `evaluate` trace event only on exact equality of `ts`, `incident_id` and `action`; otherwise it says `no source in API`.
+- Expired approvals (`status: "expired"`, observed live) show `EXPIRED` and `expired: denied`.
+
+## Running it
+
+- `powershell -File scripts/start-frontend-demo.ps1 -Mode snapshot|live [-Port 3000]` builds, starts and prints health; `-Stop` stops it. Run it from a PowerShell prompt, not piped through another process (the hidden server inherits the caller's output handle).
+- `node scripts/capture-snapshots.mjs capture --label incident` captures and scans before writing.
+- `node scripts/check-frontend.mjs [--bundle]` greps the source (and the build for the token) for banned patterns.
+- `node scripts/screenshot-routes.mjs --base <url> --prefix <name> [--size 768x1024] [--token-file f] [--operator]`.
+- `cd web && npm run lint`, `npx tsc --noEmit`, `npx playwright test` (live tests need `NS_TEST_TOKEN` or `NS_TEST_TOKEN_FILE` and the stack; without it they are skipped with a message).
+- Offline proof: `NODE_OPTIONS="--require <repo>/scripts/block-network.cjs" node node_modules/next/dist/bin/next build` refuses every non-loopback connection and logs it.
+
+## Blocked or not built (needs a backend change or an observation that does not exist)
+
+| Item | Why |
+| --- | --- |
+| Approve, deny, kill and unkill buttons | Response shapes never observed (no state change was made); the Operator store gates them but no button exists |
+| Hash chain and verification | The live stream carries no `hash` or `prev_hash`; saved-trace verification (`/trace` from `traces/examples`) is not built in this phase |
+| Replay dock in snapshot mode | Not built; snapshot mode shows the final captured state and the recorded events at once |
+| `/report` saved files (morning report, scenarios, Trap Pack) | Not loaded; they are files outside `web/` and need a read path decided by the owner |
+| Incident history, correlator groups, journal, DB-vs-file trace agreement | Not exposed by any endpoint |
+| Rule glossary on focus | Not built |

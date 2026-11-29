@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# per-mode build dirs used by tests
+/.next-*/
+/playwright-report/
+/test-results/
+.demo.pid
+.demo*.log

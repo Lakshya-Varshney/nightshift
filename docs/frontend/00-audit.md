@@ -166,3 +166,8 @@ All snapshot keys and trace event keys in section 4 exist as listed: snapshot `n
 ### Environment notes (not backend changes)
 - `python -m nightshift` fails on Python 3.14 on the host (`ValueError: badly formed help string`). Use Python 3.12 (`py -3.12`), as the repo asks.
 - The first `docker compose up --wait` failed once with a Docker Desktop layer-extraction error; the retry worked.
+
+### Added after the live frontend ran (2026-11-30 UTC, about 2.3 hours after the capture)
+- **Expired approval shape (observed):** the pending approval left `approvals.pending` and appeared in `approvals.recent` with `status: "expired"`, `decided_by: null`, `decided_at: null`, `note: "expired before it was used"`. `expires_at` was `requested_at` plus one hour, as predicted. The UI renders this as `EXPIRED` with `expired: denied`, and the gate row for it reads `APPROVAL EXPIRED`.
+- **`agent.state` / `last_event_age_s`:** the same live API returned `agent.state: "WORKING"` with `last_event_age_s: 0.4` hours after the incident closed (it was `IDLE` at capture time). The cause was not investigated; the UI shows the value as received.
+- **`budgets.seconds.used` (unexplained):** it was 49 in the capture and 8444 (max 600) in the live response later, while the incident stayed `closed`. The UI shows it as received (so the meter reads "at limit"). Whether the backend means "seconds since the incident opened" is unconfirmed; this looks like a backend quirk, recorded here, not changed.
