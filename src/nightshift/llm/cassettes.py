@@ -33,6 +33,7 @@ _HASHED_FIELDS = (
     "response_format",
     "max_completion_tokens",
     "temperature",
+    "reasoning_effort",
 )
 
 

@@ -280,6 +280,44 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_scenarios(args: argparse.Namespace) -> int:
+    """Run every chaos scenario through the agent and print the results against the ground truth."""
+    import dataclasses
+
+    from nightshift.chaos import results
+    from nightshift.chaos.scenarios import SCENARIOS
+
+    if os.environ.get("NS_DB_USER"):
+        print("nightshift scenarios needs the admin role and runs on the host, not inside a service.", file=sys.stderr)
+        return 2
+    names = [n for n in (args.only or "").split(",") if n] or None
+    unknown = [n for n in names or [] if n not in SCENARIOS]
+    if unknown:
+        print(f"unknown scenario(s): {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    settings = Settings.for_host("agent")
+    if args.record:
+        if not settings.llm_api_key:
+            print(
+                "scenarios --record calls the live model and needs a key: put NS_LLM_API_KEY in .env (see .env.example).",
+                file=sys.stderr,
+            )
+            return 2
+        settings = dataclasses.replace(settings, llm_mode="record")
+    else:
+        settings = dataclasses.replace(settings, llm_mode="mock")
+    try:
+        rows = results.run(settings, names)
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
+        return 2
+    print()
+    print(results.table(rows))
+    if args.json:
+        Path(args.json).write_text(results.to_json(rows), encoding="utf-8", newline="\n")
+    return 0 if all(r.ok for r in rows) else 1
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -335,6 +373,14 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--once", action="store_true", help="handle what is there (two polls), then exit")
     run_parser.add_argument("--no-arrivals", action="store_true", help="do not check for overdue batches")
     run_parser.set_defaults(func=cmd_run)
+
+    scenarios = sub.add_parser("scenarios", help="run every chaos scenario and compare with the ground truth")
+    scenarios.add_argument("--only", help="comma-separated scenario names (default: all)")
+    scenarios.add_argument(
+        "--record", action="store_true", help="call the live model and record cassettes (needs a key)"
+    )
+    scenarios.add_argument("--json", help="also write the rows to this file")
+    scenarios.set_defaults(func=cmd_scenarios)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(

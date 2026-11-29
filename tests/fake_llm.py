@@ -107,3 +107,12 @@ class FakeServer:
     @property
     def transport(self) -> http.MockTransport:
         return http.MockTransport(self)
+
+
+def sse_error(code: str, failed_generation: str = "{") -> http.Response:
+    """A malformed generation reported the way Groq reports it live: an error EVENT inside a 200 stream, no HTTP status."""
+    inner = {"message": "Failed to validate JSON.", "type": "invalid_request_error", "code": code,
+             "failed_generation": failed_generation}  # fmt: skip
+    return http.Response(
+        200, headers={"content-type": "text/event-stream"}, content=_event({"error": inner}) + _event(b"[DONE]")
+    )

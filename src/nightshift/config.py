@@ -11,6 +11,7 @@ No secret appears in a repr, so a settings object is safe to log by accident.
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
@@ -70,6 +71,14 @@ def load_dotenv(env: MutableMapping[str, str] | None = None, start: Path | None 
         target.setdefault(key, value)
 
 
+KEY_SEPARATORS = re.compile(r"[,;\s]+")
+
+
+def split_keys(value: str) -> tuple[str, ...]:
+    """NS_LLM_API_KEY may hold several keys (one per account) separated by commas, semicolons or whitespace."""
+    return tuple(k for k in KEY_SEPARATORS.split(value) if k)
+
+
 def _llm_key(source: Mapping[str, str]) -> str:
     """The model key: NS_LLM_API_KEY, else GROQ_API_KEY, else OPENAI_API_KEY (many people keep a Groq key under that
     name because Groq's API is OpenAI-compatible). A fallback key is used only when it looks like a Groq key (gsk_)
@@ -111,6 +120,7 @@ class Settings:
     llm_mode: LlmMode
     llm_base_url: str
     llm_api_key: str = field(repr=False)
+    """One key, or several separated by commas (see split_keys). Never printed: repr is off."""
     planner_model: str
     reader_model: str
     price_input: Decimal
@@ -148,6 +158,13 @@ class Settings:
             password=source.get("NS_DB_PASSWORD", ""),
         )
         return cls._build(db, source)
+
+    reasoning_effort: str = "low"
+    """gpt-oss reasons before it answers; at low effort JSON mode no longer runs out of tokens (checked live)."""
+
+    @property
+    def llm_api_keys(self) -> tuple[str, ...]:
+        return split_keys(self.llm_api_key)
 
     @classmethod
     def for_host(cls, role: Role, env: MutableMapping[str, str] | None = None) -> Settings:
@@ -191,6 +208,7 @@ class Settings:
             rate_cap_actions_per_day=int(source.get("NS_RATE_CAP_ACTIONS_PER_DAY", "20")),
             circuit_breaker_failures=int(source.get("NS_CIRCUIT_BREAKER_FAILURES", "3")),
             soak_seconds=float(source.get("NS_SOAK_SECONDS", "3")),
+            reasoning_effort=source.get("NS_REASONING_EFFORT", "low"),
             poll_seconds=float(source.get("NS_POLL_SECONDS", "2")),
             landing_dir=Path(source.get("NS_LANDING_DIR", "./landing")),
             notices_dir=Path(source.get("NS_NOTICES_DIR", "./notices")),

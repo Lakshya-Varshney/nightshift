@@ -72,7 +72,16 @@ MAX_RETRIES = 3
 BAD_GENERATION_CODES = frozenset({"json_validate_failed", "tool_use_failed"})
 CHARS_PER_TOKEN = 3
 ALLOWED_REQUEST_FIELDS = frozenset(
-    {"model", "messages", "tools", "tool_choice", "response_format", "max_completion_tokens", "temperature"}
+    {
+        "model",
+        "messages",
+        "tools",
+        "tool_choice",
+        "response_format",
+        "max_completion_tokens",
+        "temperature",
+        "reasoning_effort",
+    }
 )
 FEEDBACK = (
     "Your previous reply was rejected by the API ({code}). Reply again, with only valid output of the kind that was "
@@ -144,7 +153,7 @@ def validate_tool_schemas(tools: list[dict[str, Any]]) -> None:
         walk(function.get("parameters", {}), function["name"])
 
 
-def build_request(call: Call, model: str) -> dict[str, Any]:
+def build_request(call: Call, model: str, reasoning_effort: str | None = None) -> dict[str, Any]:
     if call.tools and call.json_mode:
         raise ValueError("a call uses tools or JSON mode, not both")
     messages = [{key: value for key, value in message.items() if key != "name"} for message in call.messages]
@@ -160,6 +169,8 @@ def build_request(call: Call, model: str) -> dict[str, Any]:
         request["tool_choice"] = "auto"
     if call.json_mode:
         request["response_format"] = {"type": "json_object"}
+    if reasoning_effort:
+        request["reasoning_effort"] = reasoning_effort
     assert set(request) <= ALLOWED_REQUEST_FIELDS
     return request
 
@@ -242,6 +253,7 @@ class LlmClient:
         self._http: Any = None
         self._client: openai.AsyncOpenAI | None = None
         self._tasks: set[asyncio.Task[Completion]] = set()
+        self._key_index = 0
 
     # -------------------------------------------------------- public
 
@@ -282,7 +294,7 @@ class LlmClient:
 
     async def _run(self, call: Call, incident_id: str | None, budget: IncidentBudget | None) -> Completion:
         model = self.model_for(call.role)
-        request = build_request(call, model)
+        request = build_request(call, model, self.settings.reasoning_effort)
         key = request_key(request)
         started = time.monotonic()
         meta: dict[str, Any] = {"attempts": 0, "bad_generation": None}
@@ -364,13 +376,22 @@ class LlmClient:
                 options["transport"] = self._transport
             self._http = _http.AsyncClient(**options)
             self._client = openai.AsyncOpenAI(
-                api_key=self.settings.llm_api_key or "none",
+                api_key=self._current_key(),
                 base_url=self.settings.llm_base_url,
                 max_retries=0,
                 timeout=TIMEOUT_SECONDS,
                 http_client=self._http,
             )
         return self._client
+
+    def _current_key(self) -> str:
+        keys = self.settings.llm_api_keys
+        return keys[self._key_index % len(keys)] if keys else "none"
+
+    async def _rotate_key(self) -> None:
+        """Move to the next key (one per account) with a fresh client. The key itself is never traced or logged."""
+        self._key_index = (self._key_index + 1) % max(1, len(self.settings.llm_api_keys))
+        await self._discard_client()
 
     async def _discard_client(self) -> None:
         """Close and throw away the client after a cancel or a kill: a cancelled request can leave a pool slot stuck."""
@@ -399,6 +420,8 @@ class LlmClient:
         payload = dict(request)
         retries = 0
         bad = 0
+        rotations = 0
+        spare = len(self.settings.llm_api_keys) - 1
         while True:
             self._kill_check()  # the top of every attempt
             meta["attempts"] += 1
@@ -408,6 +431,11 @@ class LlmClient:
                 acc = await self._stream_once(payload)
                 break
             except openai.RateLimitError as error:
+                if rotations < spare:  # another account's key has its own limits: try it before waiting
+                    rotations += 1
+                    meta["key_rotations"] = rotations
+                    await self._rotate_key()
+                    continue
                 retries += 1
                 if retries > MAX_RETRIES:
                     raise LlmError("rate limited after 3 retries", "rate_limited") from error
@@ -425,6 +453,11 @@ class LlmClient:
                         {"role": "user", "content": FEEDBACK.format(code=code)},
                     ]
                     continue
+                if error.status_code in (401, 403) and rotations < spare:  # this key was refused; try the next
+                    rotations += 1
+                    meta["key_rotations"] = rotations
+                    await self._rotate_key()
+                    continue
                 if error.status_code >= 500:
                     retries += 1
                     if retries > MAX_RETRIES:
@@ -434,7 +467,24 @@ class LlmClient:
                 raise LlmError(
                     f"the API refused the request (HTTP {error.status_code}, {code})", f"http_{error.status_code}"
                 ) from error
-            except (openai.APIConnectionError, TimeoutError) as error:
+            except openai.APIConnectionError as error:
+                retries += 1
+                if retries > MAX_RETRIES:
+                    raise LlmError("the model did not answer in time", "timeout") from error
+                await self._sleep(self._delay(None, retries))
+            except (
+                openai.APIError
+            ) as error:  # an error event inside a stream carries no HTTP status (seen live on Groq)
+                body = error.body if isinstance(error.body, dict) else {}
+                code = getattr(error, "code", None) or body.get("code")
+                if code not in BAD_GENERATION_CODES:
+                    raise LlmError(f"the stream reported an error ({code})", "stream_error") from error
+                bad += 1
+                meta["bad_generation"] = {"code": code, "failed_generation": body.get("failed_generation")}
+                if bad > 1:
+                    raise BadGeneration(f"the API rejected the model's output twice ({code})") from error
+                payload["messages"] = [*payload["messages"], {"role": "user", "content": FEEDBACK.format(code=code)}]
+            except TimeoutError as error:
                 retries += 1
                 if retries > MAX_RETRIES:
                     raise LlmError("the model did not answer in time", "timeout") from error

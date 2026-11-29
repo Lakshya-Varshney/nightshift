@@ -23,6 +23,7 @@ from typing import Any
 import openai
 
 from nightshift.config import Settings
+from nightshift.intake.redact import redact
 from nightshift.llm.budget import KillLatch
 from nightshift.llm.client import Call, LlmClient, _Accumulator, build_request
 
@@ -58,6 +59,7 @@ async def _stream(client: LlmClient, payload: dict[str, Any]) -> _Accumulator:
 async def run_probes(settings: Settings, *, transport: Any = None) -> list[Probe]:
     client = LlmClient(settings, mode="live", latch=KillLatch(), transport=transport)
     model = settings.planner_model
+    effort = settings.reasoning_effort
     probes: list[Probe] = []
 
     async def attempt(name: str, payload: dict[str, Any], judge: Any) -> None:
@@ -70,7 +72,7 @@ async def run_probes(settings: Settings, *, transport: Any = None) -> list[Probe
             )
             return
         except Exception as error:  # noqa: BLE001  (a probe reports any failure, it never raises)
-            probes.append(Probe(name, False, f"{type(error).__name__}"))
+            probes.append(Probe(name, False, f"{type(error).__name__}: {redact(str(error)).text[:160]}"))
             return
         probes.append(judge(acc))
 
@@ -115,10 +117,10 @@ async def run_probes(settings: Settings, *, transport: Any = None) -> list[Probe
             )
         return Probe("usage_in_stream", True, "token counts arrive in the stream (usage or x_groq.usage)")
 
-    await attempt("json_mode_stream", build_request(json_call, model), judge_json)
-    await attempt("tool_call_stream", build_request(tool_call, model), judge_tool)
-    await attempt("usage_in_stream", build_request(json_call, model), judge_usage)
-    with_options = {**build_request(json_call, model), "stream_options": {"include_usage": True}}
+    await attempt("json_mode_stream", build_request(json_call, model, effort), judge_json)
+    await attempt("tool_call_stream", build_request(tool_call, model, effort), judge_tool)
+    await attempt("usage_in_stream", build_request(json_call, model, effort), judge_usage)
+    with_options = {**build_request(json_call, model, effort), "stream_options": {"include_usage": True}}
     await attempt(
         "stream_options",
         with_options,
@@ -136,7 +138,7 @@ async def run_probes(settings: Settings, *, transport: Any = None) -> list[Probe
             },
         },
     }  # fmt: skip
-    strict = {**build_request(json_call, settings.planner_model), "response_format": schema}
+    strict = {**build_request(json_call, settings.planner_model, effort), "response_format": schema}
     await attempt(
         "strict_schema_stream",
         strict,

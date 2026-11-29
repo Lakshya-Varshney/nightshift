@@ -378,7 +378,7 @@ def test_mock_mode_replays_a_cassette_for_free_and_a_miss_raises_mock_miss(tmp_p
         run(llm.complete(call()))
     assert caught.value.code == "mock_miss"
 
-    request = build_request(call(), cfg.planner_model)
+    request = build_request(call(), cfg.planner_model, cfg.reasoning_effort)
     key = request_key(request)
     store.save(Cassette(key, request, {"content": "replayed", "tool_calls": [], "finish_reason": "stop",
                                        "usage": {"input": 50, "output": 9, "estimated": False}}, {"recorded_by": "test"}))  # fmt: skip
@@ -485,3 +485,52 @@ def test_the_up_check_probes_report_each_capability_separately() -> None:
     assert probes["json_mode_stream"].ok and probes["tool_call_stream"].ok and probes["usage_in_stream"].ok
     assert probes["stream_options"].ok
     assert not probes["strict_schema_stream"].ok and "400" in probes["strict_schema_stream"].detail
+
+
+# ---------------------------------------------------------------- several keys, one per account
+
+
+def test_a_rate_limited_key_rotates_to_the_next_without_waiting() -> None:
+    server = FakeServer(error(429, "rate_limit_exceeded"), error(429, "rate_limit_exceeded"), sse("ok"))
+    sleeper = Sleeper()
+    keys = "key-one, key-two\nkey-three"
+    client = make(server, sleeper, settings=settings(llm_api_key=keys))
+    done = run(client.complete(call()))
+    assert done.content == "ok" and done.attempts == 3
+    used = [h["authorization"] for h in server.headers]
+    assert used == ["Bearer key-one", "Bearer key-two", "Bearer key-three"]
+    assert sleeper.delays == [], "another account's key is tried before any backoff"
+
+
+def test_when_every_key_is_limited_it_backs_off_and_then_gives_up() -> None:
+    server = FakeServer(error(429, "rate_limit_exceeded"))
+    sleeper = Sleeper()
+    client = make(server, sleeper, settings=settings(llm_api_key="key-one,key-two"))
+    with pytest.raises(LlmError) as raised:
+        run(client.complete(call()))
+    assert raised.value.code == "rate_limited" and len(sleeper.delays) == 3
+
+
+def test_a_refused_key_is_skipped_and_the_keys_never_reach_the_trace_or_the_error() -> None:
+    server = FakeServer(error(401, "invalid_api_key"), sse("ok"))
+    client = make(server, settings=settings(llm_api_key="bad-key-xyz,good-key-abc"))
+    done = run(client.complete(call()))
+    assert done.content == "ok"
+    assert "bad-key-xyz" not in json.dumps(done.response_dict()) and "good-key-abc" not in json.dumps(
+        done.response_dict()
+    )
+
+
+@pytest.mark.parametrize("code", ["json_validate_failed", "tool_use_failed"])
+def test_a_bad_generation_reported_inside_the_stream_is_retried_once_then_raised(code: str) -> None:
+    from fake_llm import sse_error
+
+    retried = FakeServer(sse_error(code), sse('{"ok": true}'))
+    done = run(make(retried).complete(call()))
+    assert done.content == '{"ok": true}' and len(retried.requests) == 2
+    assert code in retried.requests[1]["messages"][-1]["content"]
+
+    twice = FakeServer(sse_error(code))
+    with pytest.raises(BadGeneration):
+        run(make(twice).complete(call()))
+    assert len(twice.requests) == 2, "exactly one retry"
