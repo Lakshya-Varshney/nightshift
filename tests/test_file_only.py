@@ -116,3 +116,13 @@ def test_seed_archives_a_leftover_landed_file_instead_of_deleting_it(
     assert not (landing / "orders_2026113016.csv").exists()
     assert list(notices.glob("archive/*/note.txt"))
     assert "archived 1 leftover file(s)" in capsys.readouterr().out
+
+
+def test_only_row_findings_carry_a_repair_hint_so_other_recordings_keep_their_keys() -> None:
+    from nightshift.agent.planner import _finding
+    from nightshift.contracts import Finding
+
+    nulls = Finding(id="f_1", check="null_rate_spike", column="customer_id", severity="critical", row_count=17)
+    other = Finding(id="f_2", check="value_scale_shift", column="amount", severity="critical", row_count=60)
+    assert _finding(nulls)["repair"] == "quarantine_rows"
+    assert "repair" not in _finding(other) and "repair_note" not in _finding(other)

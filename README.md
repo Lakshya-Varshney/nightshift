@@ -49,8 +49,8 @@ To see the result: `python -m nightshift report latest`.
 
 ```
 25/25 behaved as expected (24/25 against the expectations as first written: D-016 changed one, marked in its row)
-outcomes: 8 resolved with no human (6 by a known rule or because nothing was wrong, 2 by a model-planned repair that passed the verifier); 2 asked a human to approve a repair; 13 held and escalated by design; 1 escalated without a repair or an approval request; 1 notice filed
-of the 5 scenarios that have a repair: 2 repaired and published, 2 asked a human to approve it, 1 escalated without trying
+outcomes: 9 resolved with no human (6 by a known rule or because nothing was wrong, 3 by a model-planned repair that passed the verifier); 2 asked a human to approve a repair; 13 held and escalated by design; 0 escalated without a repair or an approval request; 1 notice filed
+of the 5 scenarios that have a repair: 3 repaired and published, 2 asked a human to approve it, 0 escalated without trying
 12 went through diagnoser+planner; model cost $0.0000
 replay of every run above: 52 gate decisions re-run, 0 difference(s)
 ```
@@ -63,8 +63,9 @@ above. Two things to know about the counts:
   quarantining the injected ones. We accepted that (D-016 in `docs/decisions.md`), because the injected rows never reach `prod`,
   the rest is verified, and the table owner is told. The original expectation is kept in code (`ORIGINAL_FAMILY` in
   `src/nightshift/chaos/results.py`) and both counts are shown.
-- **`null_customer_spike` escalated without trying a repair.** A large quarantine would have been tier 3 (an approval request); the
-  model judged it unrepairable instead. That is a planner weakness, not a feature, and it is on the list below.
+- **`null_customer_spike` now asks for approval instead of giving up.** A quarter of the rows are null, which is over the 20% blast
+  radius, so the gate makes the quarantine a tier 3 request. The planner used to answer "cannot be repaired"; each null-row or
+  orphan-row finding now carries a one-line repair hint in the planner's input (D-024).
 
 The table is saved in [results/scenarios.txt](results/scenarios.txt) (`python -m nightshift scoreboard` prints it).
 
@@ -141,8 +142,6 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
   session regardless, and every action runs in one transaction so nothing partial is left behind.
 - **Mock mode is recorded, not live.** The live path exists and is tested against a fake server, but this repository's recordings
   are what mock mode replays. Run `--record` with your own key to see it live.
-- **`null_customer_spike` does not attempt the repair** (see above). A planner prompt change could fix it but changes every recorded
-  request, so it needs a full re-record; it is not done.
 - **One pipeline.** The sandbox is a single pipeline on purpose (one job done properly). Nothing here has been tried on a second one.
 - The alert webhook and `POST /notices` in the design are not built; notices arrive as files in `./notices`.
 

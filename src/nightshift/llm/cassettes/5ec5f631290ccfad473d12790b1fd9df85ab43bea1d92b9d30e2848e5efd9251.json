@@ -1,10 +1,10 @@
 {
   "key": "5ec5f631290ccfad473d12790b1fd9df85ab43bea1d92b9d30e2848e5efd9251",
   "meta": {
-    "attempts": 2,
+    "attempts": 1,
     "model": "openai/gpt-oss-120b",
     "purpose": "diagnose_turn_1",
-    "recorded_at": "2026-11-29T04:55:40Z",
+    "recorded_at": "2026-11-29T11:03:15Z",
     "recorded_by": "live-recording",
     "role": "diagnoser"
   },
@@ -193,7 +193,7 @@
     "tool_calls": [
       {
         "arguments": "{}",
-        "id": "fc_e096f712-bd39-4496-8767-601c9f7552ea",
+        "id": "fc_6541eb7a-d00b-47ae-a165-ef08d062e521",
         "name": "check_references"
       }
     ],

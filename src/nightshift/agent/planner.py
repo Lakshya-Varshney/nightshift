@@ -90,6 +90,23 @@ SYSTEM = (
 )
 
 
+# Findings that name rows which fail a check. Such rows are repaired by moving them to quarantine; how many there are is the
+# gate's business (more than 20% of a batch becomes an approval request), not a reason for the planner to give up.
+_ROW_REPAIR = {"null_rate_spike": "quarantine_rows", "unknown_reference": "quarantine_rows"}
+
+
+def _finding(f: Finding) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "finding_id": f.id, "check": f.check, "column": f.column, "rows": f.row_count, "metrics": f.metrics,
+    }  # fmt: skip
+    if f.check in _ROW_REPAIR:
+        item["repair"] = _ROW_REPAIR[f.check]
+        item["repair_note"] = (
+            "propose this repair even if it moves many rows; the gate decides whether a human must approve"
+        )
+    return item
+
+
 def _input(incident_id: str, batch_id: str, findings: list[Finding], unmapped: list[str], diagnosis: Diagnosis) -> str:
     body = {
         "incident_id": incident_id,
@@ -103,10 +120,7 @@ def _input(incident_id: str, batch_id: str, findings: list[Finding], unmapped: l
             for h in diagnosis.hypotheses
             if h not in diagnosis.supported
         ],  # fmt: skip
-        "findings": [
-            {"finding_id": f.id, "check": f.check, "column": f.column, "rows": f.row_count, "metrics": f.metrics}
-            for f in findings
-        ],
+        "findings": [_finding(f) for f in findings],
         "unmapped_columns": unmapped,
     }
     return json.dumps(safe(body), sort_keys=True, separators=(",", ":"))

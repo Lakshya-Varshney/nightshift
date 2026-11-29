@@ -195,3 +195,19 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Given up:** `null_customer_spike` still escalates without trying the repair. Fixing it needs a planner prompt change that alters every recorded
   request and a full re-record; left for later and listed in the README.
 
+## D-024: Planner repair hint for null-row and orphan-row findings (2026-11-29)
+
+- **What:** `null_customer_spike` ended in "cannot be repaired with available actions": the planner held the batch and never proposed
+  `quarantine_rows`, so a 25% null batch (over the 20% blast radius, which the gate turns into an approval request) never reached a human as a
+  proposal. Each finding of check `null_rate_spike` or `unknown_reference` now carries `repair: quarantine_rows` and a one-line note in the planner's input
+  (`_finding` in `src/nightshift/agent/planner.py`).
+- **How it was tried:** the first attempt added a rule to the planner's system prompt. That changes the key of every planner request, so
+  everything was re-recorded, the sampling moved, `uncontracted_rename` lost its model repair and `null_customer_spike` still failed, so it was
+  reverted with git (prompt and all 88 changed recordings). The hint above is per finding, so only the scenarios with those findings changed keys.
+  They were re-recorded: `null_customer_spike` and `unknown_customer`. Nothing else moved (checked by replaying the whole table).
+- **Result:** all five repair scenarios now act: 3 repaired and published (`uncontracted_rename`, `unknown_customer`, `injection_in_cell`), 2 asked for
+  approval (`type_change`, `null_customer_spike`), none gave up. The recording of `null_customer_spike` needed two samples: the first failed in the
+  diagnoser, before the planner ran.
+- **Given up:** the recordings are one sample each, so this is one run of a nondeterministic model, not a rate. The earlier recordings of those two
+  scenarios stay in the cassette folder as unused files.
+
