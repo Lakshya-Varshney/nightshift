@@ -16,7 +16,7 @@ from psycopg import errors
 
 Connect = Callable[..., psycopg.Connection]
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures("database")]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("database"), pytest.mark.fresh_connections]
 
 PROD_TABLES = {
     "prod.customers": "customer_id",

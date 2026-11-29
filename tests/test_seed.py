@@ -24,7 +24,7 @@ from nightshift.pipeline.schema import (
 )
 from nightshift.pipeline.seed import history_fingerprint, is_seeded
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures("seeded")]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("seeded"), pytest.mark.fresh_connections]
 
 Connect = Callable[..., psycopg.Connection]
 

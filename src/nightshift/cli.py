@@ -318,6 +318,56 @@ def cmd_scenarios(args: argparse.Namespace) -> int:
     return 0 if all(r.ok for r in rows) else 1
 
 
+def cmd_breaker(args: argparse.Namespace) -> int:
+    """Show the budgets and the circuit breaker, or reset the breaker (a human decision, traced)."""
+    from nightshift.agent.limits import BREAKER_FLAG, Limits, load_usage
+    from nightshift.control.trace import TraceWriter
+
+    if os.environ.get("NS_DB_USER"):
+        print("nightshift breaker runs on the host as the control role, not inside a service.", file=sys.stderr)
+        return 2
+    settings = Settings.for_host("control")
+    limits = Limits.from_settings(settings)
+    try:
+        with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
+            usage = load_usage(connection, None)
+            state = "OPEN" if usage.consecutive_failures >= limits.breaker_failures else "closed"
+            if args.action == "status":
+                print(
+                    f"circuit breaker: {state} ({usage.consecutive_failures} consecutive failed incidents, "
+                    f"opens at {limits.breaker_failures})"
+                )
+                print(f"repairs today: {usage.actions_today} of {limits.actions_per_day} (UTC day)")
+                print(
+                    f"per incident: {limits.steps} steps, {limits.seconds} seconds, {settings.budget_model_calls} "
+                    f"model calls, {settings.budget_tokens} tokens"
+                )
+                return 0
+            reason = (args.reason or "").strip()
+            if not reason:
+                print(
+                    "breaker reset needs --reason: a person is deciding the automation may repair again.",
+                    file=sys.stderr,
+                )
+                return 2
+            connection.execute(
+                "INSERT INTO control.flags (name, value, reason, set_by, set_at) VALUES (%s, 'reset', %s, 'cli', now())"
+                " ON CONFLICT (name) DO UPDATE SET value = 'reset', reason = EXCLUDED.reason, set_by = 'cli', set_at = now()",
+                (BREAKER_FLAG, reason[:200]),
+            )
+            with TraceWriter(connection, settings.traces_dir) as trace:
+                trace.append(
+                    actor="control", saw=f"the breaker was {state} with {usage.consecutive_failures} failed incidents",
+                    decided="a human reset the circuit breaker", tool="breaker_reset",
+                    args={"reason": reason[:200]}, result={"was": state},
+                )  # fmt: skip
+            print(f"breaker reset ({reason[:80]}); failures before this moment no longer count")
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -381,6 +431,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scenarios.add_argument("--json", help="also write the rows to this file")
     scenarios.set_defaults(func=cmd_scenarios)
+
+    breaker = sub.add_parser("breaker", help="show budgets and the circuit breaker, or reset it (needs --reason)")
+    breaker.add_argument("action", choices=["status", "reset"])
+    breaker.add_argument("--reason", help="why a person is letting the automation repair again")
+    breaker.set_defaults(func=cmd_breaker)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(

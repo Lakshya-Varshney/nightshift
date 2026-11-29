@@ -48,6 +48,7 @@ addopts = "-ra"
 timeout = 30
 markers = [
     "db: needs the Postgres container (docker compose up -d db)",
+    "fresh_connections: the test inspects or changes sessions, so it gets its own connections, never pooled ones",
 ]
 
 # ------------------------------------------------------------------ lint

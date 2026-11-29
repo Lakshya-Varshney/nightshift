@@ -134,3 +134,19 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Results rubric change (stated, not slipped in):** `injection_in_cell` was pre-registered as `hold` (must escalate) and showed WRONG. It is now `repair`: quarantine and publish is accepted only if the owner was notified, and the runner marks any published batch that quarantined rows without a notice as WRONG. The ground truth text in `chaos/scenarios.py` is unchanged.
 - **Rubric lines:** Usefulness, Autonomy, guardrails.
 - **Given up:** The owner finds out through a draft in the outbox, not an approval step: the batch is already published, so it is information, not a gate.
+
+## D-017: Rate caps, step and time budgets, and a circuit breaker that only a human resets (gate rule R6)
+
+- **When:** 2026-11-29.
+- **What:** R6 denies a repair action when any of four limits is hit: 25 steps in the incident, 600 seconds since it opened (database clock), 20 repairs on the pipeline since 00:00 UTC, or an open circuit breaker. The breaker opens after 3 consecutive failed incidents and stays open until `python -m nightshift breaker reset --reason "..."` writes `control.flags.breaker_reset` (traced; the agent role can read the flag and cannot write it). A failed incident ended `stopped` or `rolled_back_and_escalated`, or ended `escalated` after it had already changed something; a published incident breaks the run; an incident that only held and escalated counts for nothing either way. Capped actions are the repairs (`quarantine_rows`, `dedupe_batch`, `map_column`, `cast_column`, `normalize_file`, `rerun_ingest`, `backfill_downstream`). The safe exits (hold, escalate, mark stale, redelivery, owner notice) are never capped, and neither is the publish of a verified batch. Limits come from `NS_BUDGET_*`, `NS_RATE_CAP_ACTIONS_PER_DAY` and `NS_CIRCUIT_BREAKER_FAILURES`; model-call and token budgets now use the same settings instead of constants.
+- **Why:** An agent that keeps repairing after repeated failures, or repairs without limit in a day, turns one bad feed into many wrong changes. A cap on the safe exits would be a different failure: the agent could no longer stop. A daily count on publishes would stop a healthy hourly feed after 20 batches.
+- **Rubric lines:** Reliability, guardrails bonus (guardrails enforced in code).
+- **Given up:** After a breaker opens, every repair needs a person until they reset it, even a trivial one. Failures are derived from incident history, so a bug that mislabels an outcome changes the count; the labels are covered by the end-to-end tests.
+
+## D-018: The test suite reuses database connections
+
+- **When:** 2026-11-29.
+- **What:** The `connect` fixture hands out connections from a session-wide pool and checks each one is alive before reuse (a test that terminates sessions would otherwise leave dead ones in the pool). Tests that count or kill sessions, or change session settings, are marked `fresh_connections` and get their own. `NS_SOAK_SECONDS` defaults to 0 in tests.
+- **Why:** The suite opened 832 connections at about 17 ms each and waited three seconds of real soak in two tests, which put it at 67 seconds against the 60 second target.
+- **Rubric lines:** Engineering.
+- **Given up:** A test that leaves a session-level setting behind could leak into the next one; the pool rolls back and resets autocommit but does not reset every session variable. The three files that change sessions opt out.

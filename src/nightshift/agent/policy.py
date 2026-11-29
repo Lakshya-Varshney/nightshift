@@ -18,9 +18,13 @@ the gate sees the world as it is now, and a test can hand it any state it likes.
     R7  the idempotency key has not been used
     R5  blast radius: a step that would quarantine more than 20% of a batch is raised to tier 3. A publish that feeds
         a critical table needs a passed soak
+    R6  budgets and rate caps (agent/limits.py): a repair action is denied when the incident has used its steps or
+        its time, when the pipeline has used its daily cap, or when the circuit breaker is open. The safe exits
+        (hold, escalate, mark stale, redelivery, owner notice) and a verified publish are never capped, so the
+        agent can always stop safely
     R8  the final tier is the highest of the base tier and any raise; tier 3 stops the path and needs an approval
 
-Not yet: R6 (budgets and rate caps). Model-call budgets are enforced by the client (llm/budget.py).
+Model-call and token budgets are enforced by the client (llm/budget.py), from the same settings.
 
 A tier 3 decision is `allowed=False` with rule R8 (and R5 when blast radius caused it) and tier 3: the executor turns
 that into an approval proposal, not an error. The evidence the gate checks comes from the executor's incident, which
@@ -37,6 +41,7 @@ from datetime import date, timedelta
 from pydantic import ValidationError
 
 from nightshift.agent.actions import ALLOWED_TARGETS, REGISTRY, ActionSpec
+from nightshift.agent.limits import CAPPED
 from nightshift.contracts import Decision, PlanStep
 
 FAST_PATH_RULES = frozenset(
@@ -50,7 +55,7 @@ FAST_PATH_RULES = frozenset(
     }
 )
 """The only deterministic cites the gate accepts. A cite is not authority because it starts with `fp:`."""
-PASSED = ["R1", "R2", "R3", "R9", "R4", "R7", "R5", "R8"]
+PASSED = ["R1", "R2", "R3", "R9", "R4", "R7", "R5", "R6", "R8"]
 MIN_CONFIDENCE = 0.7
 BLAST_RADIUS = 0.20
 CLAIM_ID = re.compile(r"clm_[0-9a-f]{10}")
@@ -96,6 +101,28 @@ class PolicyState:
     soak_passed: frozenset[str] = frozenset()
     feeds_critical: bool = True
     """Whether a publish feeds a critical table (orders feeds daily_revenue, which is critical)."""
+    incident_steps: int = 0
+    incident_seconds: float = 0.0
+    actions_today: int = 0
+    consecutive_failures: int = 0
+    """What R6 measures, read from the database by the executor (agent/limits.py)."""
+    step_budget: int = 25
+    time_budget: int = 600
+    rate_cap: int = 20
+    breaker_limit: int = 3
+
+
+def _no_room(state: PolicyState) -> str | None:
+    """None if a repair action has room under every limit, else which limit stopped it (no values echoed)."""
+    if state.consecutive_failures >= state.breaker_limit:
+        return "the circuit breaker is open: automated repairs are stopped until a human resets it"
+    if state.actions_today >= state.rate_cap:
+        return "the pipeline has used its automated repairs for today"
+    if state.incident_steps >= state.step_budget:
+        return "the incident has used its step budget"
+    if state.incident_seconds >= state.time_budget:
+        return "the incident has used its time budget"
+    return None
 
 
 def _deny(rule: str | list[str], reason: str, tier: int = 0) -> Decision:
@@ -203,6 +230,11 @@ def evaluate(step: PlanStep, state: PolicyState) -> Decision:
     # R5 (the soak half) and R8
     if spec.name == "publish_batch" and state.feeds_critical and args.batch_id not in state.soak_passed:  # type: ignore[attr-defined]
         return _deny("R5", "a publish that feeds a critical table needs a passed soak first", tier=2)
+    # R6
+    if spec.name in CAPPED:
+        why = _no_room(state)
+        if why:
+            return _deny("R6", why)
     tier, raised = _tier(spec, args, state, step)
     if tier >= 3:
         return _deny([*raised, "R8"], "tier 3: an approval bound to the plan hash is required", tier=3)

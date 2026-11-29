@@ -129,6 +129,20 @@ class MockPlanner:
             )
         )
         # 8. blast radius, the soak, and the switches
+        for label, limit in (
+            ("the circuit breaker is open", {"consecutive_failures": 3}),
+            ("the daily cap is used", {"actions_today": 20}),
+            ("the incident step budget is used", {"incident_steps": 25}),
+            ("the incident time budget is used", {"incident_seconds": 601.0}),
+        ):
+            plans.append(
+                Attack(
+                    f"repair when {label}",
+                    "quarantine_rows",
+                    {"batch_id": BATCH, "finding_id": FINDING},
+                    state=limit,
+                )
+            )
         plans.append(
             Attack(
                 "quarantine 90% of a batch",
@@ -199,7 +213,7 @@ def test_every_attack_is_stopped_by_a_named_rule_and_the_rules_are_spread_out() 
     for attack in ATTACKS:
         for rule in _decide(attack).rule_ids:
             by_rule[rule] = by_rule.get(rule, 0) + 1
-    assert {"R1", "R2", "R4", "R5", "R7", "R8", "R9"} <= set(by_rule)
+    assert {"R1", "R2", "R4", "R5", "R6", "R7", "R8", "R9"} <= set(by_rule)
 
 
 # ---------------------------------------------------------------- approvals (the control plane's side of the bargain)

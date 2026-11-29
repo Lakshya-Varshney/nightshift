@@ -28,7 +28,7 @@ from nightshift.control.trace import (
     verify_run,
 )
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures("database")]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("database"), pytest.mark.fresh_connections]
 
 Connect = Callable[..., psycopg.Connection]
 

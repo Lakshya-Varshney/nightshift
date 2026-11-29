@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -11,6 +12,10 @@ import pytest
 from nightshift.config import Role, Settings
 
 Connect = Callable[..., psycopg.Connection]
+
+# The soak re-checks a verified batch for a few real seconds before it publishes. Tests that are not about the soak
+# must not wait for it; the soak tests pass their own seconds and an injected sleep.
+os.environ.setdefault("NS_SOAK_SECONDS", "0")
 
 
 @pytest.fixture(scope="session")
@@ -22,21 +27,61 @@ def database() -> None:
         pytest.skip(f"database not reachable ({str(error).strip()}); run: docker compose up -d --wait db")
 
 
+@pytest.fixture(scope="session")
+def _idle_connections() -> Iterator[dict[str, list[psycopg.Connection]]]:
+    """Connections handed back by finished tests, per role. Opening one costs about 17 ms and the suite used 800+,
+    so most tests reuse a clean one. Tests that look at or change sessions are marked `fresh_connections`."""
+    idle: dict[str, list[psycopg.Connection]] = {}
+    yield idle
+    for connections in idle.values():
+        for connection in connections:
+            if not connection.closed:
+                connection.close()
+
+
+def _reusable(connection: psycopg.Connection) -> bool:
+    """Back to a clean, idle session, or not reusable (closed, broken, or killed by the test)."""
+    try:
+        if connection.closed:
+            return False
+        if connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+            connection.rollback()
+        connection.autocommit = True
+        connection.execute("SELECT 1")
+        return True
+    except psycopg.Error:
+        return False
+
+
 @pytest.fixture
-def connect() -> Callable[..., psycopg.Connection]:
-    """connect(role, autocommit=True) opens a connection as ns_admin, ns_agent or ns_control."""
-    opened: list[psycopg.Connection] = []
+def connect(
+    request: pytest.FixtureRequest, _idle_connections: dict[str, list[psycopg.Connection]]
+) -> Iterator[Callable[..., psycopg.Connection]]:
+    """connect(role, autocommit=True) gives a connection as ns_admin, ns_agent or ns_control."""
+    fresh = request.node.get_closest_marker("fresh_connections") is not None
+    opened: list[tuple[str, psycopg.Connection]] = []
 
     def _connect(role: Role, *, autocommit: bool = True) -> psycopg.Connection:
-        settings = Settings.for_host(role)
-        connection = psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=autocommit)
-        opened.append(connection)
+        pool = _idle_connections.setdefault(role, [])
+        connection = None
+        while pool and not fresh and connection is None:
+            candidate = pool.pop()
+            connection = candidate if _reusable(candidate) else None  # a test may have killed it while it sat idle
+        if connection is None:
+            settings = Settings.for_host(role)
+            connection = psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=autocommit)
+        else:
+            connection.autocommit = autocommit
+        opened.append((role, connection))
         return connection
 
     yield _connect
-    for connection in opened:
-        if not connection.closed:
-            connection.close()
+    for role, connection in opened:
+        if fresh or not _reusable(connection):
+            if not connection.closed:
+                connection.close()
+        else:
+            _idle_connections.setdefault(role, []).append(connection)
 
 
 @pytest.fixture(scope="session")

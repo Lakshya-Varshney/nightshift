@@ -40,6 +40,7 @@ from nightshift.agent.actions import idempotency_key
 from nightshift.agent.diag_tools import DiagContext
 from nightshift.agent.diagnoser import diagnose
 from nightshift.agent.executor import Executor, Incident
+from nightshift.agent.limits import Limits
 from nightshift.agent.planner import plan_repair
 from nightshift.agent.policy import HypothesisFact
 from nightshift.agent.verifier import run_soak, verify_batch, verify_published
@@ -95,9 +96,15 @@ class Agent:
         self.trace = TraceWriter(trace_connection, settings.traces_dir)
         self.outbox_dir = outbox_dir or settings.outbox_dir
         self.reports_dir = reports_dir or settings.traces_dir / "reports"
-        self.executor = Executor(work, self.trace, self.outbox_dir, clock=self.clock)
+        self.executor = Executor(
+            work, self.trace, self.outbox_dir, clock=self.clock, limits=Limits.from_settings(settings)
+        )
         self.sleep = sleep
         self.llm = llm or LlmClient(settings, trace=self.trace, idle_guard=self._idle)
+
+    def _budget(self) -> IncidentBudget:
+        """The model calls and tokens one incident (or one notice) may spend, from the settings."""
+        return IncidentBudget(self.settings.budget_model_calls, self.settings.budget_tokens)
 
     def _idle(self) -> None:
         """A model call never starts inside an open transaction (no "idle in transaction" while waiting)."""
@@ -137,7 +144,7 @@ class Agent:
         evidenced diagnosis ends in the default response, with the reason stated."""
         batch = incident.batch_id
         assert batch is not None
-        budget = IncidentBudget()
+        budget = self._budget()
         context = DiagContext(self.work, batch, audit.findings, incident.incident_id, claims=load_claims(self.work))
         found = await diagnose(self.llm, context, self.trace, budget, max_call_tokens=self.settings.max_call_tokens)
         if found.diagnosis is None:
@@ -413,7 +420,7 @@ class Agent:
             self.work, digest, result.kind, result.rejected, list(result.flags), result.suspicious()
         )
         wrapped = redact(result.wrapped, canary=self.settings.canary).text
-        read = await read_notice(self.llm, wrapped, notice_id, digest, budget=IncidentBudget())
+        read = await read_notice(self.llm, wrapped, notice_id, digest, budget=self._budget())
         save_claims(self.work, read.claims)
         self.trace.append(
             actor="reader", saw=f"notice {notice_id}", decided="listed its claims as UNVERIFIED data",

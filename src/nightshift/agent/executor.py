@@ -31,6 +31,7 @@ from typing import Any, Literal
 import psycopg
 
 from nightshift.agent.actions import REGISTRY, ActionContext, ActionError, UndoSpec, estimate_rows, run_undo
+from nightshift.agent.limits import Limits, load_usage
 from nightshift.agent.policy import HypothesisFact, PolicyState, evaluate
 from nightshift.contracts import ApprovalRequest, Plan, PlanStep
 from nightshift.control.trace import TraceWriter
@@ -101,7 +102,9 @@ class Executor:
         outbox_dir: Path,
         *,
         clock: Callable[[], datetime] | None = None,
+        limits: Limits | None = None,
     ) -> None:
+        self.limits = limits or Limits()
         self.connection = connection
         self.trace = trace
         self.outbox_dir = outbox_dir
@@ -146,6 +149,7 @@ class Executor:
         }
         soaked = frozenset(r[0] for r in c.execute("SELECT batch_id FROM staging.soak_state WHERE passed").fetchall())
         affected = {step.idempotency_key: estimate_rows(c, step.action, dict(step.args))} if step is not None else {}
+        usage = load_usage(c, incident.incident_id if incident is not None else None)
         return PolicyState(
             kill_switch=flags.get("kill_switch", "off") != "off",
             automation_on=flags.get("automation", "on") == "on",
@@ -163,6 +167,14 @@ class Executor:
             batch_rows=batch_rows,
             rows_affected=affected,
             soak_passed=soaked,
+            incident_steps=usage.incident_steps,
+            incident_seconds=usage.incident_seconds,
+            actions_today=usage.actions_today,
+            consecutive_failures=usage.consecutive_failures,
+            step_budget=self.limits.steps,
+            time_budget=self.limits.seconds,
+            rate_cap=self.limits.actions_per_day,
+            breaker_limit=self.limits.breaker_failures,
         )
 
     # ------------------------------------------------------------ tracing helpers
