@@ -376,7 +376,7 @@ def cmd_scenarios(args: argparse.Namespace) -> int:
     if args.save:
         SCOREBOARD_FILE.parent.mkdir(parents=True, exist_ok=True)
         SCOREBOARD_FILE.write_text(table_text + "\n", encoding="utf-8", newline="\n")
-        print(f"\nsaved to {SCOREBOARD_FILE} (`python -m nightshift scoreboard` shows it)")
+        print(f"\nsaved to {SCOREBOARD_FILE} (rewritten by `scenarios --save`)")
     if args.json:
         Path(args.json).write_text(results.to_json(rows), encoding="utf-8", newline="\n")
     return 0 if all(r.ok for r in rows) else 1

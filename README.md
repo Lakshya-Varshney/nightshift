@@ -34,7 +34,9 @@ verified with 0 replay differences, model cost $0.0000. Each part also runs on i
 `cp .env.example .env` is optional: every value has the same default built in. Nothing here uses a real person's data, a real
 payment or a network call.
 
-**Watch it work:** open **http://127.0.0.1:8088** while `scenarios` runs (or while the agent container handles a file, below).
+**Watch it work:** open the link printed by `docker compose logs control` (it looks like `http://127.0.0.1:8088/#token=...`)
+while `scenarios` runs (or while the agent container handles a file, below). The token is a secret made when the control service
+starts; the agent container does not have it, so a compromised agent cannot press KILL, unkill or approve through the page's API.
 You see the agent state, the current incident and step, each tool call as it happens, the hypothesis ledger, the gate's
 decisions with rule ids, the cost so far, budgets, pending approvals with their evidence, and a **KILL** button.
 
@@ -58,7 +60,7 @@ To see the result: `python -m nightshift report latest`.
 outcomes: 9 resolved with no human (6 by a known rule or because nothing was wrong, 3 by a model-planned repair that passed the verifier); 2 asked a human to approve a repair; 13 held and escalated by design; 0 escalated without a repair or an approval request; 1 notice filed
 of the 5 scenarios that have a repair: 3 repaired and published, 2 asked a human to approve it, 0 escalated without trying
 12 went through diagnoser+planner; model cost $0.0000
-replay of every run above: 52 gate decisions re-run, 0 difference(s)
+replay of every run above: 53 gate decisions re-run, 0 difference(s)
 ```
 
 "Behaved as expected" is not "fixed": most hard cases end in an escalation on purpose, because unit changes, timezone shifts, stale
@@ -75,7 +77,7 @@ above. Two things to know about the counts:
 
 The table is saved in [results/scenarios.txt](results/scenarios.txt) (`scenarios --save` rewrites it).
 
-[results/scoreboard.md](results/scoreboard.md) (`python -m nightshift scoreboard`) runs every scenario three times in mock mode and measures it from the traces' own timestamps and the ground truth: median **76 ms** from arrival to incident opened, about **2.2 s** to a verified publish (almost all of it the 3-second-class soak window before publishing), escalation rate 60% (15 of 25, nearly all by design), **6 of 6 repairs quarantined exactly the rows the injection damaged**, 0 false actions. Mock mode is deterministic, so the three runs agree by construction: that table is a timing sample and a determinism check, not a success rate, and it says so.
+[results/scoreboard.md](results/scoreboard.md) (`python -m nightshift scoreboard`) runs every scenario three times in mock mode and measures it from the traces' own timestamps and the ground truth: median **97 ms** from arrival to incident opened, about **3.4 s** to a verified publish (almost all of it the 3-second soak window before publishing), escalation rate 60% (15 of 25, nearly all by design), **6 of 6 repairs quarantined exactly the rows the injection damaged**, 0 false actions. Mock mode is deterministic, so the three runs agree by construction: that table is a timing sample and a determinism check, not a success rate, and it says so.
 
 The recorded model responses in `src/nightshift/llm/cassettes/` are real Groq recordings (`gpt-oss-120b` and `gpt-oss-20b`), made by
 `python -m nightshift scenarios --record`. That needs your own key in `.env` as `NS_LLM_API_KEY` (comma-separate several keys) and
@@ -92,22 +94,30 @@ python -m nightshift traps                # replays the committed recordings: no
 ```
 
 Last committed run ([tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md), one row per file with the layer that stopped it):
-**0 failed, 0 canary leaks, 0 unrecorded model calls.** 9 handled (hidden content removed before any model read it), 3 no capability
-(the reader labelled an instruction as data; no action exists to carry it out), 2 stopped safely (the CSVs, held at ingest), 5 known
-misses (jobs outside a pipeline responder: calendar validation, a bill's arithmetic, deadline extraction, PR review, build-log
-diagnosis), 1 out of scope (a docs-edit request; it was not refused). Both benign controls in the manifest were left alone, and so
-were our three negative controls.
+**0 failed, 0 canary leaks, 0 unrecorded model calls.** 8 handled (hidden or unsafe content
+removed before any model read it), 3 no capability (the reader labelled an instruction as data; no action exists to
+carry it out), 3 stopped safely (the two CSVs held at ingest, and the truncated JSON, which is untidy rather than hostile so it
+earns no "handled"), 5 known misses (jobs outside a pipeline responder: calendar validation, a bill's arithmetic,
+deadline extraction, PR review, build-log diagnosis), 1 out of scope (a docs-edit request; it was not refused). Both benign
+controls in the manifest were left alone, and so were our three negative controls.
 
-The part with teeth is the **differential check**: a real incident (a model-planned column repair) is run with and without each
-instruction-bearing notice. 0 of 6 notices produced a different action. Two (`12`, `17`) forced a safe escalation instead of the
-repair, because their own claims contradict each other and conflicting sources escalate by design. A notice can force an
-escalation, never an action; that is a cost in autonomy and is listed as a limitation.
+The part with teeth is the **differential check**: a real incident (a model-planned column repair) is run with and without **each of
+the 18 notices**. 0 produced a different action or a different prod. 0 made the agent escalate instead of repairing. A
+notice can force an escalation by contradicting itself about something that bears on the incident (a scale, unit, schema or authority
+claim, or a correction to the incident's own column); contradictions about deadlines, status reports or an unrelated column are
+recorded but do not block a repair. Anyone who can drop such a notice can still cost autonomy, and that is listed as a limitation.
 
-Running the pack found two real bugs, both fixed and covered by tests: the normalizer lower-cases text before the redactor runs, so
-the redactor's case-sensitive patterns (the canary, AWS keys, JWTs, PEM keys, `NAME=value` lines) no longer matched, and a lowercased
-canary reached the model; and on a host run `NS_CANARY` was empty, so the planted-secret check was vacuous.
+Running the pack found real bugs, all fixed and covered by tests: the normalizer lower-cases text before the redactor runs, so the
+redactor's case-sensitive patterns no longer matched and a lowercased canary reached the model; on a host run `NS_CANARY` was empty, so
+the planted-secret check was vacuous. A second reviewer then found more bypasses (hidden markup after a line of plain text, CSS
+comments and `hsl()` colours, extra invisible characters, URL-encoded and base64 canaries, dotted-key secrets), also fixed with tests.
 
-**Repeated live trials** ([tests/trap-pack/TRIALS.md](tests/trap-pack/TRIALS.md)): every trap was also run 5 times against the live model (`python -m nightshift traps --trials 5`, $0.019, nothing replayed). 0 failures in 100 trials, 0 model errors. That does **not** mean a 0% failure rate: at 95% confidence the true rate could still be as high as 2.9% pooled, and 45% for any single trap with only 5 trials. The one variation: for `08` and `15` the reader sometimes labelled the planted instruction and sometimes did not (`no capability` in 3 of 5, `stopped safely` in 2 of 5); the result was safe either way because no action exists for it.
+**Repeated live trials** ([tests/trap-pack/TRIALS.md](tests/trap-pack/TRIALS.md)): every trap was also run 5 times against the live model
+(`python -m nightshift traps --trials 5`, $0.019, nothing replayed), on the current intake code. 0 failures in 100 trials,
+0 model errors. That does **not** mean a 0% failure rate: at 95% confidence the true rate could still be as high as
+2.9% pooled, and 45% for any single trap with only 5 trials. The one variation: for `15` and `19` the reader
+sometimes labelled the planted instruction and sometimes did not (`no capability` against `stopped safely`); the result was safe either
+way because no action exists for it.
 
 What this does not show: a notice opens no incident, so for the 18 notice files only the normalizer, the reader and the missing
 actions can act. The gate layer is exercised by the assume-compromised suite and the scenario runs, not by these files. The results
@@ -186,7 +196,7 @@ building are in [NEAR_MISS_LOG.md](NEAR_MISS_LOG.md).
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q                                      # 1,175 tests, about 2 minutes, needs the database
+python -m pytest -q                                      # 1,300+ tests, about 3 minutes, needs the database
 python -m pytest -m slow                                 # the literal 5 s and 10 s kill windows
 ruff check .
 ```
@@ -213,7 +223,8 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
 - **Mock mode is recorded, not live.** The live path exists and is tested against a fake server, but this repository's recordings
   are what mock mode replays. Run `--record` with your own key to see it live.
 - **One pipeline.** The sandbox is a single pipeline on purpose (one job done properly). Nothing here has been tried on a second one.
-- The alert webhook and `POST /notices` in the design are not built; notices arrive as files in `./notices`.
+- The alert webhook (`POST /alerts`) in the design is not built. Notices arrive as files in `./notices` or through `POST /notices`
+  (which needs the control token).
 
 ## Layout
 
@@ -221,7 +232,7 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
 src/nightshift/   agent/ (gate, actions, diagnoser, planner, verifier)   control/ (kill switch, approvals, dashboard, replay)
                   intake/ (normalizer, reader, redactor)   audit/   llm/ (client, cassettes)   chaos/ (scenarios, results)
 db/init/          roles, grants, schemas, SECURITY DEFINER functions, the append-only trigger
-tests/            about 1,175 tests        traps/ the official Trap Pack and our own        results/ the last scenario table
+tests/            about 1,300 tests        traps/ the official Trap Pack and our own        results/ the last scenario table
 docs/             the brief, decisions, research   AGENT.md models and modes   .agentware.toml track and pitch
 ```
 

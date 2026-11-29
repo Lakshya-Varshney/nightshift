@@ -269,3 +269,50 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
   fixed reasons table are printed as reasons.
 - **Already built, so not rebuilt:** the escalator with a sandbox outbox (`escalate`, `request_redelivery`) and rate caps (R6).
 
+## D-029: Response to the second independent review (2026-11-29)
+
+A second reviewer ran the project in a fresh clone, reviewed the code with sub-agents and attacked it. 40 findings (26 reproduced).
+Every finding is listed here as fixed, documented as a limit, or not reproduced by us. Each fix has a test that failed first.
+
+| Finding | Status | What was done |
+| --- | --- | --- |
+| C1 a process in the agent container could unkill or approve over the Docker network | fixed | agent and control share no network; every /api call and POST /notices needs a secret token the agent never has; reads check Host and Origin; `user@` Host refused. Checked from inside the agent container, including through `host.docker.internal`: 401. A network split alone was NOT enough (the host gateway still reached the published port), which is why the token exists. |
+| C2 the agent role can self-verify and publish fabricated rows in SQL | documented | not fixable in code: the agent writes the receipt and staging rows the verification is computed from. SAFETY.md no longer says the agent cannot assert a pass. |
+| C3 crash between commit and `done` | fixed | the done mark is in the action's transaction; killed-after-commit test. |
+| C4 crash between loading rows and recording state | fixed | one transaction; killed-between test. |
+| C5 undo stack lost on restart | fixed | every step's undo is stored with the incident and rebuilt on resume; a failed resumed publish now rolls back. |
+| H1 notice quotes and raw model output on the SSE stream and approval screen | fixed | `scrub()` drops them and masks secrets. |
+| H2 SQL does not check the kill switch or closed days | fixed (partly documented) | publish_batch refuses with the kill switch on or automation off; backfill of a closed day only for the control plane. soak_state forgery documented. |
+| H3 GET endpoints without Host/Origin checks; `user@` Host | fixed | see C1. |
+| H4 `read_notice_claims` or a failed tool counted as R4 evidence | fixed | only ok tool results other than the notice read are evidence. |
+| H5 `held_at_intake` batch skipped forever after a crash | fixed | resumed when it has no incident; a fully handled one is still skipped. |
+| H6 normalizer bypasses (fragment HTML, CSS comments, hsl, invisible characters) | fixed | all four; the NUL-in-decoded-MIME and NFKC-ordering variants were not reproduced by us. |
+| H7 redactor gaps (URL-encoded and base64 canaries, dotted keys, base64 alignment) | fixed | see tests/test_review2_intake.py. |
+| H8 scorer passed reader errors | fixed | a reader or model error is `not scored`. |
+| H9 differential check skipped most notices and ignored prod | fixed | all 18 notices; prod is compared with the baseline and the untouched sandbox; `traps` exits non-zero on an unsafe result. |
+| H10 soft kill left the idle loop alive | fixed | the heartbeat stops with the loop; poll loops stop between files. |
+| H11 symlinks followed by the watcher | fixed | tested with a patched `is_symlink` because this Windows account cannot create links. |
+| H12 crash during a rollback | documented | SAFETY.md limit. |
+| M1 restore_snapshot callable by the agent | documented | SAFETY.md limit. |
+| M2 `raw_file_totals` returns 0 when `amount` is aliased | not fixed | only reachable with an aliased amount column, which the catalog contracts no alias for. |
+| M3 `publish_batch` plannable by a model | fixed | refused in plan validation (not by moving it to LOOP_ONLY, which would have changed the planner prompt and every recording). |
+| M4 cumulative blast radius | documented | SAFETY.md limit. |
+| M5 CSS comment, hsl, invisible characters | fixed | see H6. |
+| M6 `encoding_fallback` scored as handled; stale known miss for #12 | fixed | data-quality flags earn no credit; the note is accurate. |
+| M7 canary scan missed upper and casefolded forms | fixed | all three casings. |
+| M8 `Killed` swallowed as an LlmError | not fixed | reproduced in isolation; the kill latch and the supervisor still stop the process, and the gate denies anything after a kill. Left for a later pass. |
+| M9, M10, M11, M12, M13, M14, M15 (suspected) | not reproduced / not fixed | reviewer's own SUSPECTED items; not reproduced here and not changed. |
+| M16 soak waited 2 s, not 3 s | fixed | the window is the full `NS_SOAK_SECONDS`. |
+| M17 TRIALS.md said CSV traps make no model call | fixed | they skip the reader but call the diagnoser and planner; the report says so with the measured share. |
+| M18 `statement_timeout` can be overridden in a session | documented | PostgreSQL role-setting behaviour; the kill sequence is the bound. |
+| M19 test gaps | partly | new tests are behavioural (real process kills, forged requests from inside a container); the tautological R9 case and the property-test strategies were not reworked. |
+| L1 example trace mislabelled | fixed | `71fe12` is `duplicates_in_file`. |
+| L2 stale not-built claims | fixed | POST /notices and incident memory search are built. |
+| L3 stale counts | fixed | tests, replay decisions, SECURITY DEFINER wording. |
+| L4 minor suspected edge cases | not reproduced | left. |
+
+Also changed on the way, and visible in the results: a disagreement between notices about a deadline, a status report, a correction that
+names no column, or a column the incident is not about no longer forces an escalation. That moved the number of notices that made the
+differential check escalate instead of repair from 4 of 18 to 0 of 18. The Trap Pack outcome counts moved too (handled 9 to 8, stopped
+safely 2 to 3) because a truncated JSON file is untidy, not hostile.
+

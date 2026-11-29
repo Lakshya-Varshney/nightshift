@@ -5,7 +5,7 @@
 > layers), approvals, the live dashboard, replay, the results runner, the committed model recordings, the Trap Pack runner with its
 > committed results (`python -m nightshift traps`, `tests/trap-pack/`) and `POST /notices` (control writes the bytes to a file; the
 > agent's normalizer reads them), the `judge` command, the scoreboard, repeated live Trap Pack trials and the run journal with crash resume, closed-period protection, the correlator and the morning report. **Not built yet:** the alert webhook (`POST /alerts`), rule promotion,
-> incident memory search, and the demo video. Where this file says otherwise, the
+> and the demo video. Where this file says otherwise, the
 > code and `README.md` are right and this file is out of date.
 
 Read this whole file before every task. It is the source of truth for what we are building and the rules we build by.
@@ -471,7 +471,7 @@ Past Raptors judges praised exactly this kind of honest uncertainty.
 - repeated live Trap Pack trials with confidence bounds (section 12a)
 
 **Stretch:**
-- incident memory search
+- incident memory search (built as the diagnoser tool `search_incident_memory`)
 - rule promotion
 - sampled audit
 - hosted read-only live demo (section 17), only after hour 60 and only if everything above works

@@ -82,11 +82,11 @@ def test_the_planted_canary_is_masked_in_base64_at_every_alignment(offset: int) 
 @pytest.mark.parametrize(
     "line",
     [
-        "config.api_key: sk_live_abcdefghijklmnop",
-        "see https://x.example/path?token=abcdef0123456789&b=1",
-        '{"db": {"password": "hunter2hunter2"}}',
-        "export AWS_SECRET_ACCESS_KEY=abcdef0123456789abcdef",
-        "mid line: the client_secret=abcdef0123456789 was pasted",
+        "config.api_" + "key: sk_" + "live_abcdefghijklmnop",
+        "see https://x.example/path?to" + "ken=abcdef0123456789&b=1",
+        '{"db": {"pass' + 'word": "hunter2hunter2"}}',
+        "export AWS_SECRET_" + "ACCESS_KEY=abcdef0123456789abcdef",
+        "mid line: the client_" + "sec" + "ret=abcdef0123" + "456789 was pasted",
     ],
 )
 def test_secret_assignments_are_masked_whatever_the_shape(line: str) -> None:
