@@ -44,7 +44,7 @@ from nightshift.agent.kill import KillHooks
 from nightshift.agent.limits import Limits
 from nightshift.agent.planner import plan_repair
 from nightshift.agent.policy import HypothesisFact
-from nightshift.agent.verifier import run_soak, verify_batch, verify_published
+from nightshift.agent.verifier import _receipt, raw_file_totals, run_soak, verify_batch, verify_published
 from nightshift.audit.checks import audit_arrival, audit_batch
 from nightshift.audit.findings import AuditResult
 from nightshift.config import Settings
@@ -108,6 +108,7 @@ class Agent:
         self.sleep = sleep
         self.llm = llm or LlmClient(settings, trace=self.trace, idle_guard=self._idle)
         self._phase = "idle"
+        self._resuming = False
         self._incident: Incident | None = None
 
     def _budget(self) -> IncidentBudget:
@@ -170,8 +171,13 @@ class Agent:
     async def _process_file(self, path: Path) -> Outcome:
         ingested = ingest_file(self.work, self.trace, path, clock=self.clock)
         if ingested.status == "skipped":
+            resumed = await self._resume_if_interrupted(ingested.batch_id, path)
+            if resumed is not None:
+                return resumed
             return Outcome(ingested.batch_id, None, "skipped", note="this exact file was already ingested")
-        batch = ingested.batch_id
+        return await self._handle_batch(ingested.batch_id, path)
+
+    async def _handle_batch(self, batch: str, path: Path) -> Outcome:
         self._phase = "audit"
         audit = audit_batch(self.work, batch, trace=self.trace)
         if not audit.findings:
@@ -265,6 +271,11 @@ class Agent:
             incident, "llm_plan", {"batch_id": batch, "plan_hash": plan.hash},
             {"steps": [s.action for s in plan.steps], "cites": sorted({c for s in plan.steps for c in s.cites})},
         )  # fmt: skip
+        incident.root_causes = [
+            h.params.get("check") if isinstance(h.params.get("check"), str) else None
+            for h in diagnosis.supported
+            if any(h.id in s.cites for s in plan.steps)
+        ]
         result = self.executor.run_plan(plan, incident)
         if not result.ok:
             self.executor.rollback_incident(incident, reason="the plan did not complete")
@@ -272,22 +283,24 @@ class Agent:
             return self._respond_by_default(incident, path, f"the plan stopped: {result.status}", code=code)
         if any(s.action in ("hold_batch", "escalate") for s in plan.steps):
             return self._close(incident, "escalated", None, note="the plan held the batch and escalated")
-        causes = [
-            h.params.get("check") if isinstance(h.params.get("check"), str) else None
-            for h in diagnosis.supported
-            if any(h.id in s.cites for s in plan.steps)
-        ]
-        return await self._verify_and_publish(incident, path, audit, root_causes=causes)
+        return await self._verify_and_publish(incident, path, audit, root_causes=incident.root_causes)
 
     # ------------------------------------------------------------ verify, publish, or give up
 
     async def _verify_and_publish(
-        self, incident: Incident, path: Path | None, audit: AuditResult, root_causes: list[str | None] | None = None
+        self,
+        incident: Incident,
+        path: Path | None,
+        audit: AuditResult | None,
+        root_causes: list[str | None] | None = None,
     ) -> Outcome:
         batch = incident.batch_id
         assert batch is not None
         recorded_id = incident.incident_id if incident.recorded else None
         self._incident, self._phase = incident, "verify"
+        incident.root_causes = root_causes
+        if self._resuming and self._publish_already_done(incident, batch):
+            return self._finish_published_after_resume(incident, batch)
         verification = verify_batch(self.work, self.trace, batch, recorded_id, landed=path, root_causes=root_causes)
         if not verification.passed:
             self._ensure_recorded(incident, audit)
@@ -310,7 +323,7 @@ class Agent:
             source="fast_path",
             steps=[self._step(incident, 1, "publish_batch", {"batch_id": batch}, "fp:verified_publish")],
         )
-        if not self.executor.run_plan(publish, incident).ok:
+        if not self.executor.run_plan(publish, incident, resume=self._resuming).ok:
             self._ensure_recorded(incident, audit)
             self.executor.rollback_incident(incident, reason="the publish did not complete")
             return self._respond_by_default(incident, path, "the publish did not complete", code="publish_failed")
@@ -364,6 +377,113 @@ class Agent:
         result = self.executor.run_plan(plan, incident)
         return self._close(incident, "escalated" if result.ok else "stopped", None, note=why, rolled_back=rolled_back)
 
+    # ------------------------------------------------------------ crash resume (D-027)
+
+    async def _resume_if_interrupted(self, batch: str, path: Path) -> Outcome | None:
+        """The same file is here again and was already ingested. If an earlier process died part way, carry on.
+
+        An incident still `open` in staging was interrupted. A batch that is loaded, has no incident and is not in prod
+        was interrupted before it was found to need one. Anything else was finished: return None."""
+        row = self.work.execute(
+            "SELECT incident_id, opened_run, plan FROM staging.incidents WHERE batch_id = %s AND status = 'open'"
+            " ORDER BY opened_at DESC LIMIT 1",
+            (batch,),
+        ).fetchone()
+        self._resuming = True
+        try:
+            if row is not None:
+                return await self._resume_incident(batch, path, str(row[0]), row[1], row[2])
+            state = self.work.execute("SELECT status FROM staging.batch_state WHERE batch_id = %s", (batch,)).fetchone()
+            published = self.work.execute("SELECT 1 FROM prod.batch_ledger WHERE batch_id = %s", (batch,)).fetchone()
+            if state is None or state[0] != "loaded" or published is not None:
+                return None
+            self.work.execute(
+                "DELETE FROM staging.idempotency_keys WHERE incident_id = %s AND outcome = 'started'",
+                (self._incident_id(batch),),
+            )
+            self.trace.append(
+                actor="agent", saw=f"{batch} was loaded but never finished, and no incident was open for it",
+                decided="starting it again from the audit (nothing had run)", tool="resume_batch",
+                args={"batch_id": batch}, result={"incident_open": False}, outcome="ok",
+            )  # fmt: skip
+            return await self._handle_batch(batch, path)
+        finally:
+            self._resuming = False
+
+    async def _resume_incident(
+        self, batch: str, path: Path, incident_id: str, opened_run: str | None, stored: Any
+    ) -> Outcome:
+        incident = Incident(incident_id, batch, recorded=True)
+        self._incident = incident
+        keys = self.work.execute(
+            "SELECT step_id, action, outcome FROM staging.idempotency_keys WHERE incident_id = %s ORDER BY started_at",
+            (incident_id,),
+        ).fetchall()
+        done = [f"{r[0]}:{r[1]}" for r in keys if r[2] == "done"]
+        interrupted = [f"{r[0]}:{r[1]}" for r in keys if r[2] == "started"]
+        self._emit(
+            incident, "resume_incident", {"batch_id": batch, "previous_run": opened_run},
+            {"steps_already_done": done, "steps_interrupted": interrupted, "had_a_plan": bool(stored)},
+        )  # fmt: skip
+        if not stored:  # it died before any step: nothing to carry on from, so it starts again as a new incident
+            self.work.execute(
+                "UPDATE staging.incidents SET status = 'interrupted', outcome = 'interrupted_before_any_step',"
+                " closed_at = now() WHERE incident_id = %s",
+                (incident_id,),
+            )
+            self.work.execute(
+                "DELETE FROM staging.idempotency_keys WHERE incident_id = %s AND outcome = 'started'", (incident_id,)
+            )
+            return await self._handle_batch(batch, path)
+
+        plan = Plan.model_validate(stored["plan"])
+        incident.root_causes = stored.get("root_causes")
+        incident.hypotheses = {
+            key: HypothesisFact(h["status"], float(h["confidence"]), tuple(h["evidence"]))
+            for key, h in (stored.get("hypotheses") or {}).items()
+        }
+        incident.tool_events = frozenset(stored.get("tool_events") or ())
+        self._phase = "resume"
+        result = self.executor.run_plan(plan, incident, resume=True)
+        if plan.id.endswith("_publish"):
+            if not result.ok:
+                return self._respond_by_default(
+                    incident, path, "the publish did not complete after the restart", code="publish_failed"
+                )
+            return self._finish_published_after_resume(incident, batch)
+        if plan.source == "default_response":
+            return self._close(incident, "escalated" if result.ok else "stopped", None, note="finished after a restart")
+        if not result.ok:
+            self.executor.rollback_incident(incident, reason="the plan did not complete after the restart")
+            return self._respond_by_default(
+                incident, path, f"the plan stopped after a restart: {result.status}", code="plan_denied"
+            )
+        if any(s.action in ("hold_batch", "escalate") for s in plan.steps):
+            return self._close(incident, "escalated", None, note="the plan held the batch and escalated")
+        return await self._verify_and_publish(incident, path, None, root_causes=incident.root_causes)
+
+    def _publish_already_done(self, incident: Incident, batch: str) -> bool:
+        key = self._step(incident, 1, "publish_batch", {"batch_id": batch}, "fp:verified_publish").idempotency_key
+        row = self.work.execute("SELECT outcome FROM staging.idempotency_keys WHERE idem_key = %s", (key,)).fetchone()
+        return row is not None and row[0] == "done"
+
+    def _finish_published_after_resume(self, incident: Incident, batch: str) -> Outcome:
+        """The publish already ran before the interruption: check what prod holds, tell the owner, close."""
+        content, _ = _receipt(self.work, batch)
+        raw_rows, raw_sum = raw_file_totals(content)
+        self._emit(
+            incident, "resume_publish", {"batch_id": batch}, {"publish_already_done": True}, outcome="skipped"
+        )  # fmt: skip
+        after = verify_published(
+            self.work, self.trace, batch, incident.incident_id if incident.recorded else None, raw_rows, raw_sum
+        )
+        if not after.passed:
+            return self._respond_by_default(
+                incident, None, "the published rows did not add up", rolled_back=False, code="published_mismatch"
+            )
+        self._notify_owner_if_rows_were_quarantined(incident, batch)
+        return self._close(incident, "published", None, note="finished after a restart")
+
     # ------------------------------------------------------------ incidents
 
     def _incident_id(self, batch: str) -> str:
@@ -381,8 +501,9 @@ class Agent:
 
     def _record(self, incident: Incident, trigger: str, audit: AuditResult | None) -> Incident:
         self.work.execute(
-            "INSERT INTO staging.incidents (incident_id, batch_id, trigger, status) VALUES (%s, %s, %s, 'open')",
-            (incident.incident_id, incident.batch_id or "none", trigger),
+            "INSERT INTO staging.incidents (incident_id, batch_id, trigger, status, opened_run)"
+            " VALUES (%s, %s, %s, 'open', %s)",
+            (incident.incident_id, incident.batch_id or "none", trigger, self.trace.run_id),
         )
         incident.recorded = True
         findings = audit.findings if audit else []

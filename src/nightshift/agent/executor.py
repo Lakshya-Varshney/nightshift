@@ -66,6 +66,8 @@ class Incident:
     """The trace event ids of this incident's real tool results (what evidence must cite)."""
     diagnosis_event: str | None = None
     """The trace event of the diagnoser's ledger, named in an approval request next to the tool results."""
+    root_causes: list[str | None] | None = None
+    """The checks the repair is meant to fix, for the root-cause check. Kept so a resumed incident has them."""
 
 
 @dataclass
@@ -197,13 +199,66 @@ class Executor:
 
     # ------------------------------------------------------------ running a plan
 
-    def run_plan(self, plan: Plan, incident: Incident) -> ExecutionResult:
+    def remember_plan(self, plan: Plan, incident: Incident) -> None:
+        """Write the plan about to run, and the state the gate needs for it, into the incident's row.
+
+        This is what lets a new process carry on after a crash (D-027). The agent cannot read its own trace, so the
+        resume state lives in `staging.incidents`, next to the idempotency keys that say which steps already ran."""
+        if not incident.recorded:
+            return
+        payload = {
+            "plan": plan.model_dump(mode="json"),
+            "root_causes": incident.root_causes,
+            "hypotheses": {
+                key: {"status": h.status, "confidence": h.confidence, "evidence": list(h.evidence)}
+                for key, h in incident.hypotheses.items()
+            },
+            "tool_events": sorted(incident.tool_events),
+        }
+        self.connection.execute(
+            "UPDATE staging.incidents SET plan = %s::jsonb, plan_hash = %s WHERE incident_id = %s",
+            (json.dumps(payload), plan.hash, incident.incident_id),
+        )
+
+    def _key_state(self, key: str) -> str | None:
+        row = self.connection.execute(
+            "SELECT outcome FROM staging.idempotency_keys WHERE idem_key = %s", (key,)
+        ).fetchone()
+        return str(row[0]) if row else None
+
+    def run_plan(self, plan: Plan, incident: Incident, resume: bool = False) -> ExecutionResult:
+        """Run a plan through the gate. With `resume`, a step that already ran before a crash is not run again."""
+        self.remember_plan(plan, incident)
         ran: list[Executed] = []
         result = ExecutionResult("completed", [])
         for index, step in enumerate(plan.steps):
             if self.latch.is_set():  # the kill latch: nothing further may start
                 self._stop_remaining(plan, incident, index, result, "the kill latch is set")
                 break
+            if resume:
+                state = self._key_state(step.idempotency_key)
+                if state == "done":
+                    self._emit(
+                        incident, actor="executor",
+                        saw=f"step {step.step_id} ({step.action}) was already done before the interruption",
+                        decided="not run again", tool="resume_skip",
+                        args={"step_id": step.step_id, "action": step.action}, outcome="skipped",
+                    )  # fmt: skip
+                    result.executed.append(step.step_id)
+                    continue
+                if state == "started":  # interrupted inside the step: its transaction rolled back, so it runs again
+                    for table, column in (
+                        ("staging.undo_log", "step_key"),
+                        ("staging.order_rows_backup", "step_key"),
+                        ("staging.idempotency_keys", "idem_key"),
+                    ):  # prepare() had already written its undo state outside the rolled-back transaction
+                        self.connection.execute(f"DELETE FROM {table} WHERE {column} = %s", (step.idempotency_key,))  # noqa: S608
+                    self._emit(
+                        incident, actor="executor",
+                        saw=f"step {step.step_id} ({step.action}) was interrupted: its transaction rolled back",
+                        decided="released its key; the step runs again through the gate", tool="resume_retry",
+                        args={"step_id": step.step_id, "action": step.action}, outcome="ok",
+                    )  # fmt: skip
             spec = REGISTRY.get(step.action)
             state = self.build_state(incident, plan, step)
             decision = evaluate(step, state)

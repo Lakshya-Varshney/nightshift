@@ -114,6 +114,20 @@ actions can act. The gate layer is exercised by the assume-compromised suite and
 are one recording per file, not a rate. `python -m nightshift traps --record` records only what has no recording yet and needs your
 own key.
 
+## If the agent process dies mid-repair
+
+An incident is a row in `staging.incidents` that stays `open` until it closes, next to the idempotency key of every step (`started`,
+then `done`). The plan being run and the little state the gate needs for it are stored on that row. If the process is killed (even
+`kill -9` inside an action's transaction), the next agent finds the same file, sees the open incident, skips every step already
+marked `done`, releases and re-runs the step that was cut off (its transaction rolled back), and carries on to the verified publish.
+`tests/test_crash_resume.py` does this with a real process kill (`os._exit(137)` inside the action) in three places: the second step
+of a fast-path repair, a model-planned repair, and the publish itself.
+
+What it does not do: after a resume the in-memory undo stack of the steps that ran before the crash is gone, so if verification
+fails afterwards the agent holds and escalates instead of undoing those earlier steps (they only touched the derived staging copy;
+the raw file and prod were never changed). A crash during diagnosis, before any step ran, starts the incident again from the audit
+as a new incident. The resumed run is a new trace file; its first event names the run it continues.
+
 ## Inspect and control a run
 
 ```bash

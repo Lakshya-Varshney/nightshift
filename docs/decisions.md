@@ -242,3 +242,16 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **Given up:** mock mode is deterministic, so N runs are a timing sample and a determinism check, not a rate (the report says so).
   Times are dominated by the soak window; the value used is printed.
 
+## D-027: Crash resume from the incident row and the idempotency keys (2026-11-29)
+
+- **What:** the agent cannot read its own trace (insert-only), so resume state lives in `staging`: `staging.incidents` gained `opened_run`
+  and `plan` (the plan being run, the root causes, the validated hypotheses and the real tool-result event ids the gate checks
+  evidence against). On start, a file that was already ingested but whose incident is still `open` is resumed: steps whose key is `done`
+  are skipped (`resume_skip`), a `started` step has its key and undo residue released and runs again through the gate (`resume_retry`),
+  and the publish step is not run twice. A batch that is loaded with no incident and not in prod starts again from the audit.
+- **Found while testing it:** the retried step collided with undo state its `prepare` had written outside the rolled-back transaction
+  (`UniqueViolation` on `staging.undo_log`); releasing a started step now clears that residue too.
+- **Given up:** the undo stack of pre-crash steps is not rebuilt, so a failed verification after a resume holds and escalates instead of
+  rolling those steps back (they touch only the derived staging copy). A crash before any step starts the incident again as a new one.
+  The database must be recreated for the two new columns (`docker compose down -v`).
+

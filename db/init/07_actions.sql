@@ -101,7 +101,12 @@ CREATE TABLE staging.incidents (
     plan_hash   text,
     opened_at   timestamptz NOT NULL DEFAULT now(),
     closed_at   timestamptz,
-    outcome     text
+    outcome     text,
+    -- Crash resume (D-027): the run that opened the incident, and the plan it was running with the little state the gate
+    -- needs to carry on (root causes, the validated hypotheses, the real tool-result event ids). An incident still 'open'
+    -- when a new agent process starts was interrupted.
+    opened_run  text,
+    plan        jsonb
 );
 
 CREATE TABLE staging.stale_flags (
