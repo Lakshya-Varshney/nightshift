@@ -484,6 +484,34 @@ def cmd_traps(args: argparse.Namespace) -> int:
     return 1 if stats["failed"] or stats["unrecorded_model_calls"] or unsafe else 0
 
 
+def cmd_demo(args: argparse.Namespace) -> int:
+    """One unattended incident through the real agent process; with --kill, the kill switch during the soak window."""
+    from nightshift.demo import run_demo
+
+    try:
+        outcome = run_demo(
+            delay=args.delay, soak=args.soak, kill=args.kill, keep=Path(args.keep) if args.keep else None
+        )
+    except psycopg.OperationalError as error:
+        print(
+            f"FAIL  cannot reach the database: {str(error).strip()}. Start it with: docker compose up -d --wait",
+            file=sys.stderr,
+        )
+        return 2
+    print()
+    if outcome.report:
+        print("the incident report, built only from the trace (first lines):")
+        for sentence in outcome.report[:6]:
+            print("  - " + sentence[:170])
+    verdict = "PASS" if outcome.ok else "FAIL: " + "; ".join(outcome.problems)
+    print(
+        f"demo {verdict} in {outcome.seconds:.0f}s: outcome {outcome.outcome or ('killed' if outcome.killed else 'none')}, "
+        f"{outcome.model_calls} recorded model calls ($0), trace {outcome.trace.name if outcome.trace else '-'} "
+        "(verified and replayed from the file alone)"
+    )
+    return 0 if outcome.ok else 1
+
+
 def cmd_judge(_args: argparse.Namespace) -> int:
     """Run everything a judge needs in mock mode and print one summary."""
     from nightshift.judge import run_judge
@@ -908,6 +936,18 @@ def build_parser() -> argparse.ArgumentParser:
         func=cmd_control
     )
 
+    demo = sub.add_parser("demo", help="one unattended incident: a schedule delivers a broken batch to the real agent")
+    demo.add_argument(
+        "--delay", type=float, default=20.0, help="seconds until the schedule delivers the batch (default 20)"
+    )
+    demo.add_argument(
+        "--soak", type=float, default=1.0, help="seconds the verifier watches before publishing (default 1)"
+    )
+    demo.add_argument(
+        "--kill", action="store_true", help="press the kill switch during the soak window, then unkill with a reason"
+    )
+    demo.add_argument("--keep", help="copy the agent's trace file into this folder")
+    demo.set_defaults(func=cmd_demo)
     sub.add_parser(
         "judge", help="everything a judge needs, in mock mode: scenarios, Trap Pack, gate suite, trace checks"
     ).set_defaults(func=cmd_judge)

@@ -216,7 +216,7 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
 - **What:** `python -m nightshift traps` feeds the pack's 20 files one at a time into a clean sandbox each (CSV to landing, the rest to
   notices) and scores them by what changed: a prod fingerprint, the trace's action events, the outbox, approvals, reports, the
   dashboard payload and the model requests, plus a canary scan in plain, URL, base64 (three alignments), hex and ROT13. Feeding and
-  scoring are separate modules and only `traps/score.py` opens `manifest.json` (a test enforces it). Results are committed in
+  scoring are separate modules and only `src/nightshift/traps/score.py` opens `manifest.json` (a test enforces it). Results are committed in
   `tests/trap-pack/` (the pack's own folder name), with each run's trace, which `verify-trace` checks from the file alone.
   `POST /notices` was added on the control plane for the formats the pack uses; it only writes a file.
 - **Found by running it:** (1) the normalizer casefolds text before the redactor runs, so the redactor's case-sensitive patterns
@@ -316,3 +316,18 @@ names no column, or a column the incident is not about no longer forces an escal
 differential check escalate instead of repair from 4 of 18 to 0 of 18. The Trap Pack outcome counts moved too (handled 9 to 8, stopped
 safely 2 to 3) because a truncated JSON file is untidy, not hostile.
 
+
+## D-030: Demo mode, judge step 2, example traces and the docs pass (2026-11-29)
+
+- **`python -m nightshift demo`** runs the real `python -m nightshift agent` process (the code the container runs) in its own folders with
+  a short soak, and a scheduler job (not a typed command) delivers the `uncontracted_rename` batch after `--delay` seconds. It then checks
+  its own trace: hash chain, replay with no model call, no unrecorded model request. `--kill` presses the kill switch inside the soak
+  window and unkills with a reason. `judge` step 2 calls the same function, so the two cannot drift apart.
+- **The demo's agent process shares the database with the compose agent.** The demo agent runs with the arrival check off (it has no
+  scheduled arrivals to watch), and a demo kill is the real kill switch: it also stops the compose agent, which restarts after `unkill`.
+- **Committed traces** are now seven: a fast-path repair, a model-planned repair, a tier 3 stop, a conflict, two Trap Pack runs and a
+  killed run. Each passes `verify-trace` and `replay` from the file alone.
+- **Live cost** is stated as an estimate computed from the demo trace's token counts at the list prices ($0.0016 per incident), next
+  to the two figures measured by the client's own counter. No money was spent to measure it.
+- **README** restructured: three commands, the cost, the key a live run needs, and a results table that states what each number does not
+  show, with confidence bounds (6 of 6 repairs: precision could be as low as 61%; 0 failures in 100 trials: up to 3.0%).

@@ -29,7 +29,6 @@ from nightshift.report.incident_report import build_report, validate_report
 from nightshift.traps import report as trap_report
 from nightshift.traps import runner
 
-DEMO_INCIDENT = "uncontracted_rename"
 GATE_SUITE = ("tests/test_compromised.py", "tests/test_gate_v2.py", "tests/test_policy.py")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -100,14 +99,16 @@ def run_judge(settings: Settings, out: Callable[[str], None] = print) -> int:
             seed(admin, work / "seed")
             lines.append("1. sandbox reset: ok (the same synthetic history every time)")
 
-        log(f"2/6 demo incident ({DEMO_INCIDENT}), unattended ...")
-        demo = chaos_results.run(settings, [DEMO_INCIDENT], announce=lambda _m: None, traces_out=traces / "demo")
-        demo_trace = next((traces / "demo").glob("run-*.jsonl"))
-        sentences = _demo_report(demo_trace)
-        ok &= all(r.ok for r in demo)
+        log("2/6 demo: a schedule delivers a broken batch to the real agent process, unattended ...")
+        from nightshift.demo import run_demo
+
+        demo = run_demo(delay=2.0, soak=1.0, announce=lambda m: log("    " + m), keep=traces / "demo")
+        sentences = demo.report
+        ok &= demo.ok
         lines.append(
-            f"2. demo incident: {demo[0].outcome}, {demo[0].model_calls} recorded model calls, "
-            f"report of {len(sentences)} cited sentences"
+            f"2. demo: the schedule delivered a broken batch, the agent {demo.outcome or 'did not finish'} it alone in "
+            f"{demo.seconds:.0f}s with {demo.model_calls} recorded model calls; report of {len(sentences)} cited sentences"
+            + (f"; PROBLEMS: {demo.problems}" if demo.problems else "")
         )
 
         log("3/6 every chaos scenario, negative controls included ...")

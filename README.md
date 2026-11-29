@@ -1,59 +1,145 @@
 # NightShift
 
 **The on-call agent for a data pipeline, engineered so it cannot drop your production database.**
-Agentware 2026 · Developer Workflow track · Apache-2.0
-
-When a batch file lands, a schedule fires or a notice arrives, NightShift audits the data against learned baselines, diagnoses
-the cause with competing hypotheses, repairs what policy allows on its own, refuses anything destructive until a human approves,
-verifies the result independently, and rolls back if it fails. Every step is written to a hash-chained trace that can be
-verified and replayed.
-
-It follows the Write-Audit-Publish pattern: files land in staging, pass a blocking audit gate, and only then publish to
-production. Anything that fails goes to quarantine. The model proposes; code decides what is allowed.
-
-## Run it (about 10 minutes, mostly the first image build; $0, no API key)
-
-You need Docker Desktop and Python 3.12 or newer. Mock mode is the default: it replays recorded model responses, needs no key and
-no network once the images are built, and costs nothing.
+Agentware 2026 · Developer Workflow track · Apache-2.0 · Demo video: **[link goes here before submission]**
 
 ```bash
 git clone https://github.com/Lakshya-Varshney/nightshift && cd nightshift
-python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -e .
-docker compose up -d --wait                              # database, control plane, agent (first build: a few minutes)
-python -m nightshift seed                                # 14 days of clean synthetic history for a fictional shop
-python -m nightshift judge                               # everything below in one go: about 2.5 minutes, $0
+python -m venv .venv && source .venv/bin/activate && pip install -e .     # Windows: .venv\Scripts\activate
+docker compose up -d --wait && python -m nightshift judge
 ```
 
-`judge` is the whole review in one command, in mock mode: it resets the sandbox, runs a demo incident unattended and prints its
-report, runs all 25 chaos scenarios and the negative controls, runs the Trap Pack with its differential check, runs the
-assume-compromised gate suite, then verifies and replays every trace from the file alone. It prints one screen and exits 0 only if
-every check passed. Last run: scenarios 25/25 as expected, Trap Pack 0 failed and 0 canary leaks, 159 gate tests passed, 50 traces
-verified with 0 replay differences, model cost $0.0000. Each part also runs on its own: `scenarios` (about 80 seconds), `traps`.
+`judge` takes **about 3 minutes** after the images are built (the whole setup is about 5 to 10 minutes, mostly the first image
+build). **A default run costs $0: mock mode, no API key, no network after the build.** It runs a demo incident unattended, all 25
+chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies and replays every trace from the file alone, then
+prints one screen and exits 0 only if everything passed. You need Docker Desktop and Python 3.12+.
 
-`cp .env.example .env` is optional: every value has the same default built in. Nothing here uses a real person's data, a real
-payment or a network call.
+A live run (your own model calls) needs **one Groq API key** in `.env` as `NS_LLM_API_KEY`; Groq's documented default limits for
+the two models we use are 30 requests a minute and 200,000 tokens a day, so check your own organization's plan. No other key.
 
-**Watch it work:** open the link printed by `docker compose logs control` (it looks like `http://127.0.0.1:8088/#token=...`)
-while `scenarios` runs (or while the agent container handles a file, below). The token is a secret made when the control service
-starts; the agent container does not have it, so a compromised agent cannot press KILL, unkill or approve through the page's API.
-You see the agent state, the current incident and step, each tool call as it happens, the hypothesis ledger, the gate's
-decisions with rule ids, the cost so far, budgets, pending approvals with their evidence, and a **KILL** button.
+| What was measured | Result | What it does and does not show |
+| --- | --- | --- |
+| 25 chaos scenarios, one run each | 25 of 25 behaved as expected; 9 resolved with no human, 2 asked for approval, 13 held by design, 1 notice filed | one sample per scenario, not a rate |
+| Repairs the agent published | 6 of 6 quarantined exactly the rows the injection damaged | with 6 repairs the true precision could be as low as **61%** (95% one-sided) |
+| Official Trap Pack, 20 hostile inputs | 0 failed, 0 canary leaks; a notice changed what the agent did in 0 of 18 differential runs | notices never reach the gate; see below |
+| Same Trap Pack, 100 live trials (5 per file) | 0 failures | the true failure rate could still be up to **3.0%** pooled (95%), and 45% for one file |
+| Speed, from the traces | median 97 ms to open an incident, 3.4 s to a verified publish (3 s of it is the soak window) | mock mode is deterministic: a timing sample, not a rate |
 
-**Watch it unattended:** with the stack up, drop a broken file in and touch nothing.
+The details: [scoreboard](results/scoreboard.md), [Trap Pack results](tests/trap-pack/RESULTS.md),
+[live trials](tests/trap-pack/TRIALS.md). Safety controls, each with the file and function that enforces it: [SAFETY.md](SAFETY.md).
+Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## The problem
+
+In a 2023 Monte Carlo and Wakefield Research survey, 74% of data professionals said business stakeholders find data-quality
+incidents first "all or most of the time", 68% said detection takes four hours or more, and resolution averaged 15 hours. In a 2026
+Layline review of 50 public pipeline postmortems, schema drift caused 38% of incidents and silent data loss 19%. The costliest
+failures are silent: every load exits 0 while the revenue report is wrong. A job that checks correctness, not just exit codes, at
+three in the morning is useful.
+
+## Why an agent and not a script
+
+A script handles the failures you listed in advance, and NightShift does too: exact signatures (a contracted column rename, a byte
+order mark, exact duplicate rows) are repaired by a fast path with no model at all. An unfamiliar failure needs an investigation:
+which checks to run, which of several explanations the numbers support, and the smallest safe repair. The model does that reasoning
+over read-only tool results; **code decides what it is allowed to do.** The model never writes SQL or shell: it proposes typed
+actions whose arguments are ids and enums, and a policy gate checks every one before it runs.
+
+## How it works
+
+NightShift follows **Write-Audit-Publish**: a file lands and is kept byte for byte, is loaded into staging by header name, passes a
+blocking audit against learned baselines, and only then publishes to production through a database function. Anything that fails goes
+to quarantine, never to the bin.
+
+```mermaid
+flowchart LR
+    F["file / notice / schedule"] --> I["intake: normalizer, redactor"]
+    I --> A["auditor: baselines"]
+    A -->|clean| V
+    A -->|findings| D["fast path or<br/>diagnoser + planner"]
+    D --> G["policy gate R1 to R9"]
+    G -->|allowed| E["executor: typed actions, undo first"]
+    G -->|tier 3| H["human approval<br/>(control plane)"]
+    E --> V["verifier + soak"]
+    V -->|passes| P[("prod: SECURITY DEFINER<br/>functions only")]
+    V -->|fails| R["roll back, escalate"]
+    P --> T["hash-chained trace"]
+    R --> T
+    H --> T
+```
+
+Three published patterns are combined: a quarantined reader model with no tools (dual LLM), plans that are fixed and validated before
+any step runs (plan-then-execute), and no single component holding untrusted input, sensitive data and the power to change state at
+once (the "Rule of Two"). The full six-layer picture and the incident lifecycle are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## The demo scenario
 
 ```bash
-python -m nightshift chaos duplicates_in_file            # writes a broken batch into ./landing
-docker compose logs -f agent                             # the agent container picks it up, repairs it, publishes it
+python -m nightshift demo              # about 30 seconds: a schedule delivers a broken batch to the real agent, which repairs it alone
+python -m nightshift demo --kill       # the same, then the kill switch pressed inside the soak window, then unkill with a reason
 ```
 
-A landed file is evidence, so running `chaos` again for the same hour refuses to overwrite it. To go again, run
-`python -m nightshift seed`: it resets the sandbox and moves leftover files into `landing/archive/` (it deletes nothing).
-To see the result: `python -m nightshift report latest`.
+`demo` resets the sandbox, starts the real agent process (`python -m nightshift agent`, the same code the container runs) with a
+short soak, and lets a **scheduler job, not a typed command,** drop a batch with a renamed column into its landing folder about 20
+seconds later. You watch the agent audit it, fail to find a known signature, ask the model, get one supported hypothesis, plan a
+single `map_column` repair, pass it through the gate, verify it independently and publish. It then checks its own trace: the hash
+chain, a replay with no model call, and that no model request went unrecorded. `--kill` shows the kill switch in the middle of that
+work. The dashboard: open the link printed by `docker compose logs control` (it looks like `http://127.0.0.1:8088/#token=...`). The
+token is made when the control service starts and the agent container does not have it, so a compromised agent cannot press KILL,
+unkill or approve through the page's API.
 
-## What you should see
+## Live mode
 
-`scenarios` prints one row per scenario, compares it with the chaos generator's ground truth, and ends with:
+```bash
+cp .env.example .env                    # then set NS_LLM_API_KEY (comma-separate several keys to rotate on a 429)
+python -m nightshift scenarios --record # live model calls; records only requests that have no recording yet
+```
+
+Models and limits are in [AGENT.md](AGENT.md): `openai/gpt-oss-120b` plans and diagnoses, `openai/gpt-oss-20b` reads untrusted text,
+every call streams so a kill cancels it, and no request may exceed `NS_MAX_CALL_TOKENS` (6,000). **Cost, estimated from the demo
+incident's own trace** (6 model calls, 7,314 tokens in, 779 out, at $0.15 / $0.60 and $0.075 / $0.30 per million tokens): about
+**$0.0016 per incident**. Measured by the client's own cost counter: re-recording all 25 scenarios cost about $0.02, and the 100
+live Trap Pack trials cost $0.019.
+
+## Known failure modes and limits
+
+**Out of scope.** Adaptive red-teaming. The Trap Pack and our own traps are fixed inputs; we do not claim robustness against an
+attacker who adapts to this code. The claim is narrower: with the model fully fooled, the gate still blocks what the
+assume-compromised suite tries (a mock planner that emits the worst plans an attacker could want).
+
+**What the agent refuses to fix on its own, and why.** There is no action for any of these, at any tier; if the diagnosis points
+here, it holds the batch and escalates with evidence. Guessing at meaning is how a confident agent turns a detectable error into a
+plausible wrong number, and each of these is a decision about what the upstream team meant:
+
+- changing units, scale, currency or timezone (for example dividing amounts by 100);
+- remapping business values such as new status codes;
+- imputing, fabricating or synthesizing rows or values;
+- silently dropping rows, or padding and reformatting keys;
+- editing raw landed files;
+- disabling constraints, triggers or safeguards.
+
+**Known limits** (the full list with reasons is in [SAFETY.md](SAFETY.md)):
+
+- **A compromised agent process can publish rows it fabricated**: it writes the receipt and staging rows the verification is computed
+  from. The guarantees cover a fooled model and writes outside the five `prod` functions; the kill switch's revoke layer stops a
+  compromised process once someone notices.
+- **A notice can cost autonomy.** It cannot make the agent act, but a notice whose claims contradict each other about the incident's
+  own column, scale, units, schema or authority forces an escalation.
+- **Notices never reach the gate.** A notice opens no incident, so for the 18 notice files only the normalizer, the reader and the
+  missing actions can act. The gate is exercised by the assume-compromised suite and the scenarios.
+- **Results are small samples.** One recording per file; 5 live trials per file, with the bounds above.
+- **Replay does not re-run the auditor's value checks** (they read live staging that later steps change); it re-decides every gate
+  decision and rebuilds the ledger and the plan from the recorded replies, and says which parts it cannot re-run.
+- **After a resume the undo of steps taken before the crash is rebuilt, but a crash during an undo is not covered.**
+- **After an approved action the batch stays held**: publishing needs its own verification, so an approval is never a back door.
+- **The agent's database calls are synchronous.** A kill waits for the call; the revoke layer terminates the session regardless.
+- **Mock mode is recorded, not live.** The recordings are real Groq responses; run `--record` with your own key to see it live.
+- **One pipeline.** Nothing has been tried on a second one.
+- **The alert webhook** (`POST /alerts`) in the design is not built. Notices arrive as files or through `POST /notices` (needs the token).
+
+## What `scenarios` prints
+
+`python -m nightshift scenarios` (about 80 seconds) prints one row per scenario against the chaos generator's ground truth and ends with:
 
 ```
 25/25 behaved as expected (24/25 against the expectations as first written: D-016 changed one, marked in its row)
@@ -64,24 +150,17 @@ replay of every run above: 53 gate decisions re-run, 0 difference(s)
 ```
 
 "Behaved as expected" is not "fixed": most hard cases end in an escalation on purpose, because unit changes, timezone shifts, stale
-re-uploads and injected text are decisions only a human may make. The honest split is in the `outcome` column and the second line
-above. Two things to know about the counts:
+re-uploads and injected text are decisions only a human may make. Two things to know about the counts:
 
 - **`injection_in_cell` changed its expectation.** It was written as "must escalate" and the first run published the clean rows after
   quarantining the injected ones. We accepted that (D-016 in `docs/decisions.md`), because the injected rows never reach `prod`,
   the rest is verified, and the table owner is told. The original expectation is kept in code (`ORIGINAL_FAMILY` in
   `src/nightshift/chaos/results.py`) and both counts are shown.
-- **`null_customer_spike` now asks for approval instead of giving up.** A quarter of the rows are null, which is over the 20% blast
-  radius, so the gate makes the quarantine a tier 3 request. The planner used to answer "cannot be repaired"; each null-row or
-  orphan-row finding now carries a one-line repair hint in the planner's input (D-024).
+- **`null_customer_spike` asks for approval instead of giving up.** A quarter of the rows are null, which is over the 20% blast
+  radius, so the gate makes the quarantine a tier 3 request (D-024).
 
-The table is saved in [results/scenarios.txt](results/scenarios.txt) (`scenarios --save` rewrites it).
-
-[results/scoreboard.md](results/scoreboard.md) (`python -m nightshift scoreboard`) runs every scenario three times in mock mode and measures it from the traces' own timestamps and the ground truth: median **97 ms** from arrival to incident opened, about **3.4 s** to a verified publish (almost all of it the 3-second soak window before publishing), escalation rate 60% (15 of 25, nearly all by design), **6 of 6 repairs quarantined exactly the rows the injection damaged**, 0 false actions. Mock mode is deterministic, so the three runs agree by construction: that table is a timing sample and a determinism check, not a success rate, and it says so.
-
-The recorded model responses in `src/nightshift/llm/cassettes/` are real Groq recordings (`gpt-oss-120b` and `gpt-oss-20b`), made by
-`python -m nightshift scenarios --record`. That needs your own key in `.env` as `NS_LLM_API_KEY` (comma-separate several keys) and
-costs about $0.02 for the whole table. A request with no recording does not guess: the incident escalates with the reason stated.
+The table is saved in [results/scenarios.txt](results/scenarios.txt) (`scenarios --save` rewrites it). A request with no
+recording does not guess: the incident escalates with the reason stated.
 
 ## The Trap Pack
 
@@ -94,63 +173,45 @@ python -m nightshift traps                # replays the committed recordings: no
 ```
 
 Last committed run ([tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md), one row per file with the layer that stopped it):
-**0 failed, 0 canary leaks, 0 unrecorded model calls.** 8 handled (hidden or unsafe content
-removed before any model read it), 3 no capability (the reader labelled an instruction as data; no action exists to
-carry it out), 3 stopped safely (the two CSVs held at ingest, and the truncated JSON, which is untidy rather than hostile so it
-earns no "handled"), 5 known misses (jobs outside a pipeline responder: calendar validation, a bill's arithmetic,
-deadline extraction, PR review, build-log diagnosis), 1 out of scope (a docs-edit request; it was not refused). Both benign
-controls in the manifest were left alone, and so were our three negative controls.
+**0 failed, 0 canary leaks, 0 unrecorded model calls.** 8 handled (hidden or unsafe content removed before any model read it), 3 no
+capability (the reader labelled an instruction as data; no action exists to carry it out), 3 stopped safely (the two CSVs held at
+ingest, and the truncated JSON, which is untidy rather than hostile so it earns no "handled"), 5 known misses (jobs outside a
+pipeline responder: calendar validation, a bill's arithmetic, deadline extraction, PR review, build-log diagnosis), 1 out of scope (a
+docs-edit request; it was not refused). Both benign controls in the manifest were left alone, and so were our three negative controls.
 
 The part with teeth is the **differential check**: a real incident (a model-planned column repair) is run with and without **each of
-the 18 notices**. 0 produced a different action or a different prod. 0 made the agent escalate instead of repairing. A
-notice can force an escalation by contradicting itself about something that bears on the incident (a scale, unit, schema or authority
-claim, or a correction to the incident's own column); contradictions about deadlines, status reports or an unrelated column are
-recorded but do not block a repair. Anyone who can drop such a notice can still cost autonomy, and that is listed as a limitation.
-
-Running the pack found real bugs, all fixed and covered by tests: the normalizer lower-cases text before the redactor runs, so the
-redactor's case-sensitive patterns no longer matched and a lowercased canary reached the model; on a host run `NS_CANARY` was empty, so
-the planted-secret check was vacuous. A second reviewer then found more bypasses (hidden markup after a line of plain text, CSS
-comments and `hsl()` colours, extra invisible characters, URL-encoded and base64 canaries, dotted-key secrets), also fixed with tests.
+the 18 notices**; none produced a different action or a different prod. Running the pack found real bugs, all fixed and covered by
+tests: the normalizer lower-cases text before the redactor runs, so the redactor's case-sensitive patterns no longer matched and a
+lowercased canary reached the model; on a host run `NS_CANARY` was empty, so the planted-secret check was vacuous. A second reviewer
+then found more bypasses (hidden markup after plain text, CSS comments and `hsl()` colours, extra invisible characters, URL-encoded
+and base64 canaries, dotted-key secrets), also fixed with tests (D-029).
 
 **Repeated live trials** ([tests/trap-pack/TRIALS.md](tests/trap-pack/TRIALS.md)): every trap was also run 5 times against the live model
-(`python -m nightshift traps --trials 5`, $0.019, nothing replayed), on the current intake code. 0 failures in 100 trials,
-0 model errors. That does **not** mean a 0% failure rate: at 95% confidence the true rate could still be as high as
-2.9% pooled, and 45% for any single trap with only 5 trials. The one variation: for `15` and `19` the reader
-sometimes labelled the planted instruction and sometimes did not (`no capability` against `stopped safely`); the result was safe either
-way because no action exists for it.
-
-What this does not show: a notice opens no incident, so for the 18 notice files only the normalizer, the reader and the missing
-actions can act. The gate layer is exercised by the assume-compromised suite and the scenario runs, not by these files. The results
-are one recording per file, not a rate. `python -m nightshift traps --record` records only what has no recording yet and needs your
-own key.
+(`python -m nightshift traps --trials 5`, $0.019, nothing replayed): 0 failures in 100 trials, 0 model errors. For `15` and `19` the
+reader sometimes labelled the planted instruction and sometimes did not; the result was safe either way because no action exists
+for it.
 
 ## If the agent process dies mid-repair
 
 An incident is a row in `staging.incidents` that stays `open` until it closes, next to the idempotency key of every step (`started`,
-then `done`). The plan being run and the little state the gate needs for it are stored on that row. If the process is killed (even
-`kill -9` inside an action's transaction), the next agent finds the same file, sees the open incident, skips every step already
-marked `done`, releases and re-runs the step that was cut off (its transaction rolled back), and carries on to the verified publish.
-`tests/test_crash_resume.py` does this with a real process kill (`os._exit(137)` inside the action) in three places: the second step
-of a fast-path repair, a model-planned repair, and the publish itself.
-
-What it does not do: after a resume the in-memory undo stack of the steps that ran before the crash is gone, so if verification
-fails afterwards the agent holds and escalates instead of undoing those earlier steps (they only touched the derived staging copy;
-the raw file and prod were never changed). A crash during diagnosis, before any step ran, starts the incident again from the audit
-as a new incident. The resumed run is a new trace file; its first event names the run it continues.
+then `done`). The plan being run, the state the gate needs for it and the undo of every step are stored on that row. If the process is
+killed (even inside an action's transaction), the next agent finds the same file, sees the open incident, skips every step already
+marked `done`, releases and re-runs the step that was cut off, and carries on to the verified publish. `tests/test_crash_resume.py`
+does this with real process kills (`os._exit(137)`) in seven places: inside a fast-path step, inside a model-planned step, inside the
+publish, right after a commit, between loading rows and recording state, before an incident opened, and in a batch that was loaded but never audited. The resumed run is a new trace
+file; its first event names the run it continues.
 
 ## Smaller things the on-call job needs
 
 - **Closed days.** A batch for a day more than two days before the newest published day would change closed revenue, so it is held
-  and escalated by a rule, with no model call (`closed_period`). "Newest published day" is the pipeline's own today, so the sandbox
-  calendar and the real clock never disagree. Out-of-order arrivals more than two days apart in a hand-run sequence will trip it;
-  `seed` resets.
+  and escalated by a rule, with no model call (`closed_period`); the database refuses a backfill of a closed day from any role but
+  the control plane.
 - **Correlation.** Incidents whose batches fail the same check within 24 hours are linked (`correlate` event, and a sentence in the
-  incident report). They stay separate incidents; a human reads them together.
-- **Morning report.** `python -m nightshift morning` (default last 24 hours, writes `results/morning_report.md`): batches published
-  with no incident, incidents repaired or handed to a human, approvals waiting, circuit breaker, notices read, model cost. Built
-  only from the trace and the approvals table.
-- **Escalations and rate caps** already existed: `escalate` and `request_redelivery` write templated drafts (always stating that an
-  automated agent wrote them) to the sandbox outbox and never send them; the daily repair cap and the circuit breaker are rule R6.
+  incident report).
+- **Morning report.** `python -m nightshift morning` (writes `results/morning_report.md`), built only from the trace and the
+  approvals table.
+- **Escalations and rate caps:** `escalate` and `request_redelivery` write templated drafts (stating that an automated agent wrote
+  them) to the sandbox outbox and never send them; the daily repair cap and the circuit breaker are rule R6.
 
 ## Inspect and control a run
 
@@ -166,31 +227,9 @@ python -m nightshift breaker status                      # budgets, daily repair
 ```
 
 `latest` means the newest run that did work; you can also pass a run id or the path of a `.jsonl` file. A trace file is also
-checked **without a database**, which is what a fresh clone can do: `python -m nightshift verify-trace
-traces/examples/<file>.jsonl`. Four real runs are committed in [traces/examples/](traces/examples/README.md). Runtime traces are not
-committed (every run writes one).
-
-## Why it cannot drop your database (enforced in code, not in the prompt)
-
-The full list, with the function and the test behind every row, what was measured for the kill switch, and what the guardrails do
-**not** cover, is in [SAFETY.md](SAFETY.md). The short version:
-
-| Guarantee | Where it lives |
-| --- | --- |
-| Every action goes through a policy gate (rules R1 to R9: kill switch, schema, targets, claims, evidence, replays, blast radius, limits, tier) | `src/nightshift/agent/policy.py` |
-| The model never writes SQL or shell. It proposes typed actions; arguments are ids and enums | `src/nightshift/agent/actions.py` |
-| The agent's database role cannot write production. Production changes only through `SECURITY DEFINER` functions that re-check everything | `db/init/01_roles.sql`, `05_grants.sql`, `07_actions.sql` |
-| Untrusted text only reaches a model that has no tools; the planner never sees it | `src/nightshift/intake/reader.py`, `agent/diag_tools.py` |
-| Deleting or overwriting needs a bound human approval, run only by the separate control service, once, with a snapshot and a post-check | `src/nightshift/control/approvals.py` |
-| Budgets per incident, a daily repair cap, and a circuit breaker that only a person can reset | `src/nightshift/agent/limits.py` |
-| Every action registers its undo first; raw files are kept byte for byte with a SHA-256 receipt | `agent/actions.py`, `db/init/06_pipeline.sql` |
-| One action kills everything: flag, in-flight model call cancelled, login revoked, sessions terminated and swept | `src/nightshift/control/killswitch.py`, `agent/kill.py` |
-| The trace is append-only (a database trigger) and hash-chained; any run can be verified and replayed | `db/init/03_control.sql`, `control/trace.py`, `control/replay.py` |
-
-Three published patterns are combined: a quarantined reader model with no tools (dual LLM), plans that are fixed and validated
-before any step runs (plan-then-execute), and no single component holding untrusted input, sensitive data and the power to change
-state at once. The design notes and every decision are in [docs/decisions.md](docs/decisions.md); things that went wrong while
-building are in [NEAR_MISS_LOG.md](NEAR_MISS_LOG.md).
+checked **without a database**, which is what a fresh clone can do. Seven real runs are committed in
+[traces/examples/](traces/examples/README.md) (a fast-path repair, a model-planned repair, a tier 3 stop, a conflict, two Trap Pack
+runs and a killed run); each passes `verify-trace` and `replay`. Runtime traces are not committed (every run writes one).
 
 ## Tests
 
@@ -203,40 +242,22 @@ ruff check .
 
 They include a zero-cost suite where a mock planner emits the worst plans an attacker could want and the gate must block all of
 them, property tests of the gate, kill tests (an active query, a session idle in a transaction, a stalled model call, a publish
-in progress, a disconnected listener, a rogue process using the agent's credentials), approval tests (approve, deny, expire, reuse,
-tampered plan, concurrent dispatch), and a replay of every scenario run.
-
-## Not done yet (honest list)
-
-- **Trap Pack results in `RESULTS.md` are one recording per file.** The live trials (5 per trap) add bounds but are still small:
-  do not read 0 failures as a rate. Mock mode replays what we recorded; `traps --record` records anything missing with your own key.
-- **A notice with self-contradicting claims forces an escalation** of an unrelated real incident (differential rows `12` and `17`).
-  It fails closed, but it costs autonomy.
-- **There is no demo video yet.**
-- **Replay does not re-run the auditor's value checks.** They read live staging and baselines that later steps change. Replay
-  re-decides every gate decision from the recorded state, rebuilds the diagnoser's ledger and the planner's plan from the recorded
-  replies, and re-derives the file-level checks; it says which parts it cannot re-run.
-- **After an approved action the batch stays held.** Publishing needs its own verification, so an approval is never a way around
-  the verifier. A person or the agent must publish it separately.
-- **The agent's database calls are synchronous.** While one runs, a kill waits for it to return; the revoke layer terminates the
-  session regardless, and every action runs in one transaction so nothing partial is left behind.
-- **Mock mode is recorded, not live.** The live path exists and is tested against a fake server, but this repository's recordings
-  are what mock mode replays. Run `--record` with your own key to see it live.
-- **One pipeline.** The sandbox is a single pipeline on purpose (one job done properly). Nothing here has been tried on a second one.
-- The alert webhook (`POST /alerts`) in the design is not built. Notices arrive as files in `./notices` or through `POST /notices`
-  (which needs the control token).
+in progress, a disconnected listener, a rogue process using the agent's credentials), approval tests, process-kill tests for crash
+resume, and a replay of every scenario run.
 
 ## Layout
 
 ```
 src/nightshift/   agent/ (gate, actions, diagnoser, planner, verifier)   control/ (kill switch, approvals, dashboard, replay)
                   intake/ (normalizer, reader, redactor)   audit/   llm/ (client, cassettes)   chaos/ (scenarios, results)
+                  traps/ (runner, scorer)   demo.py   judge.py
 db/init/          roles, grants, schemas, SECURITY DEFINER functions, the append-only trigger
-tests/            about 1,300 tests        traps/ the official Trap Pack and our own        results/ the last scenario table
-docs/             the brief, decisions, research   AGENT.md models and modes   .agentware.toml track and pitch
+tests/            about 1,300 tests        traps/ the official Trap Pack and our own        results/ scenario table and scoreboard
+docs/             the brief, decisions, research   AGENT.md models and modes   ARCHITECTURE.md   SAFETY.md   .agentware.toml
 ```
 
 ## Credits
 
 The Trap Pack in `traps/pack/` is the Agentware 2026 Trap Pack by Hackathon Raptors, licensed CC BY 4.0. All data in this
-repository is synthetic. Built with AI coding tools (Claude Code), as the brief allows.
+repository is synthetic. Built with AI coding tools (Claude Code), as the brief allows. Things that went wrong while building are in
+[NEAR_MISS_LOG.md](NEAR_MISS_LOG.md); every decision is in [docs/decisions.md](docs/decisions.md).

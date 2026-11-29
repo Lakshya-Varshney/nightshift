@@ -77,6 +77,7 @@ select = ["E", "F", "I", "B", "UP", "BLE", "ASYNC", "TID"]
 "src/nightshift/report/incident_report.py" = ["E501"]
 "src/nightshift/traps/report.py" = ["E501"]
 "src/nightshift/judge.py" = ["E501"]
+"src/nightshift/demo.py" = ["E501"]  # narration lines read better unwrapped
 "src/nightshift/chaos/scoreboard.py" = ["E501"]  # report sentences read better unwrapped
 "src/nightshift/report/morning_report.py" = ["E501"]  # report sentences read better unwrapped
 "src/nightshift/agent/diag_tools.py" = ["E501"]  # tool schemas and prompts read better unwrapped

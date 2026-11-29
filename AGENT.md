@@ -14,12 +14,25 @@ Prices are the Groq list prices checked on 2026-11-27 (`NS_PRICE_INPUT`, `NS_PRI
 `NS_READER_PRICE_OUTPUT`); confirm them on Groq's models page. Model names are never hardcoded. Preview models are not
 used. `NS_REASONING_EFFORT` (default `low`) is sent on every call.
 
+## Stack
+
+Python 3.12+, PostgreSQL 16 (psycopg 3), FastAPI and uvicorn for the control plane, APScheduler for the arrival check and the demo's
+schedule, pydantic v2 for every contract, the `openai` client pointed at Groq, Docker Compose for three services (`db`, `agent`,
+`control`; the agent and control plane share no network). Tests: pytest, hypothesis, ruff. All data is synthetic (Faker, fixed seed).
+
+## Providers and base URL
+
+The base URL is `NS_LLM_BASE_URL` (default `https://api.groq.com/openai/v1`). Any OpenAI-compatible provider can be used with no
+code change, but only Groq with the two models above has been recorded and tested. `NS_LLM_API_KEY` may hold several keys separated
+by commas: a 429 or a refused key moves to the next key before any backoff.
+
 ## Modes (`NS_LLM_MODE`)
 
 - `mock` (default): replays the recorded Groq responses in `src/nightshift/llm/cassettes/`. No key, no network, $0.
   A request with no recording is a `mock_miss`: the incident escalates with the reason "no model is available".
 - `record`: calls Groq and saves each response as a cassette (`python -m nightshift scenarios --record`).
-- `live`: calls Groq only.
+- `record_missing`: replays a request that has a recording and calls Groq only for the ones that have none (`traps --record`).
+- `live`: calls Groq only, records nothing (`traps --trials`).
 
 The cassettes in the repo are real Groq recordings made by `scenarios --record` (the file's `meta.recorded_by` says so).
 Test doubles live only under `tests/` and never write cassettes.
@@ -33,6 +46,21 @@ most. A malformed generation (`json_validate_failed`, `tool_use_failed`), whethe
 error event inside the stream, is retried once with the error code fed back, then the incident escalates. Each incident
 may use at most 15 model calls and 60,000 tokens. Every call is a trace event with tokens, estimated cost, the redacted
 request and the full response.
+
+## Why a per-call token cap
+
+Groq rejects a single request over 8,000 tokens with a 429 at once, although the model's context is 131,072. So every call must stay
+under `NS_MAX_CALL_TOKENS` (default 6,000, counting the prompt plus `max_tokens`) and the diagnoser keeps its context small: compact
+tool results, no full history replay, a stable system prompt and tool schema first so Groq's prompt caching applies.
+
+## Measured and estimated cost of a live run
+
+- **One incident that needs the model** (the demo's `uncontracted_rename`): 6 calls, 7,314 tokens in, 779 out. At the list prices
+  above that is about **$0.0016**. This is computed from the token counts in the committed trace
+  (`traces/examples/run-20261129T103708Z-3df13c.jsonl`), not from a bill.
+- **All 25 scenarios re-recorded live:** about $0.02, from the client's own cost counter in the trace.
+- **100 live Trap Pack trials** (20 files, 5 each, 136 model calls): $0.019, from the same counter.
+- **A default run, including `judge`: $0** (mock mode replays the recordings).
 
 ## Roles in the loop
 

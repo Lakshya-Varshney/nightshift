@@ -16,7 +16,9 @@ EXAMPLE_FILES = sorted(EXAMPLES.glob("run-*.jsonl"))
 
 
 def test_there_are_committed_example_traces() -> None:
-    assert len(EXAMPLE_FILES) >= 4
+    assert len(EXAMPLE_FILES) >= 7, (
+        "fast path, diagnosed repair, tier 3 stop, conflict, two Trap Pack runs, a killed run"
+    )
 
 
 @pytest.mark.parametrize("path", EXAMPLE_FILES, ids=lambda p: p.stem)
