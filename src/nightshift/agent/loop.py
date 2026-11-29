@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -32,10 +33,15 @@ from typing import Any, Literal
 
 import psycopg
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from psycopg.pq import TransactionStatus
 
 from nightshift.agent import fastpath
 from nightshift.agent.actions import idempotency_key
+from nightshift.agent.diag_tools import DiagContext
+from nightshift.agent.diagnoser import diagnose
 from nightshift.agent.executor import Executor, Incident
+from nightshift.agent.planner import plan_repair
+from nightshift.agent.policy import HypothesisFact
 from nightshift.agent.verifier import run_soak, verify_batch, verify_published
 from nightshift.audit.checks import audit_arrival, audit_batch
 from nightshift.audit.findings import AuditResult
@@ -44,13 +50,21 @@ from nightshift.contracts import Plan, PlanStep
 from nightshift.control.trace import TraceWriter, read_file_events
 from nightshift.intake.ingest import ingest_file
 from nightshift.intake.normalize import normalize
+from nightshift.intake.reader import load_claims, read_notice, save_claims, save_notice
+from nightshift.intake.redact import redact
 from nightshift.intake.watcher import LandingWatcher
+from nightshift.llm.budget import IncidentBudget
+from nightshift.llm.client import LlmClient
 from nightshift.pipeline.schema import batch_stem, hour_from_batch_id
 from nightshift.report.incident_report import build_report, validate_report
 
 Result = Literal["published", "escalated", "stopped", "skipped"]
 QUIET_FEED = timedelta(hours=1, minutes=15)
 """How long after the last real arrival a silent feed starts to count as late (an hour, plus the minimum deadline)."""
+
+
+def _read(path: Path) -> bytes:
+    return path.read_bytes()
 
 
 @dataclass(frozen=True)
@@ -73,6 +87,7 @@ class Agent:
         outbox_dir: Path | None = None,
         reports_dir: Path | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        llm: LlmClient | None = None,
     ) -> None:
         self.settings = settings
         self.work = work
@@ -82,6 +97,12 @@ class Agent:
         self.reports_dir = reports_dir or settings.traces_dir / "reports"
         self.executor = Executor(work, self.trace, self.outbox_dir, clock=self.clock)
         self.sleep = sleep
+        self.llm = llm or LlmClient(settings, trace=self.trace, idle_guard=self._idle)
+
+    def _idle(self) -> None:
+        """A model call never starts inside an open transaction (no "idle in transaction" while waiting)."""
+        if self.work.info.transaction_status != TransactionStatus.IDLE:
+            raise RuntimeError("a model call was about to start inside an open database transaction")
 
     def close(self) -> None:
         self.trace.close()
@@ -102,23 +123,101 @@ class Agent:
         plan = fastpath.propose(self.work, batch, incident.incident_id, audit.findings)
         if plan is None:
             self._emit(incident, "fast_path", {"batch_id": batch}, {"matched": False}, outcome="skipped")
-            return self._respond_by_default(incident, path, "no fast-path signature matched")
+            return await self._investigate(incident, path, audit)
         self._trace_plan(incident, plan, matched=True)
         if not self.executor.run_plan(plan, incident).ok:
-            return self._respond_by_default(incident, path, "the repair plan did not complete")
+            return self._respond_by_default(incident, path, "the repair plan did not complete", code="plan_failed")
         return await self._verify_and_publish(incident, path, audit)
+
+    # ------------------------------------------------------------ nothing matched: diagnose, then plan
+
+    async def _investigate(self, incident: Incident, path: Path | None, audit: AuditResult) -> Outcome:
+        """No fast-path signature matched. The diagnoser weighs competing hypotheses over read-only tools and the
+        planner turns a supported one into a plan; every step still goes through the gate. Anything short of a clear,
+        evidenced diagnosis ends in the default response, with the reason stated."""
+        batch = incident.batch_id
+        assert batch is not None
+        budget = IncidentBudget()
+        context = DiagContext(self.work, batch, audit.findings, incident.incident_id, claims=load_claims(self.work))
+        found = await diagnose(self.llm, context, self.trace, budget, max_call_tokens=self.settings.max_call_tokens)
+        if found.diagnosis is None:
+            code = {
+                "mock_miss": "no_model", "no_key": "no_model", "budget_exceeded": "model_budget",
+                "call_too_large": "model_budget", "diagnosis_budget": "model_budget",
+                "bad_generation": "model_rejected", "invalid_ledger": "model_rejected",
+            }.get(found.reason or "", "model_error")  # fmt: skip
+            self._emit(
+                incident, "diagnosis", {"batch_id": batch}, {"reason": found.reason, "model_calls": found.calls},
+                outcome="skipped",
+            )  # fmt: skip
+            return self._respond_by_default(incident, path, f"no diagnosis: {found.reason}", code=code)
+
+        diagnosis = found.diagnosis
+        incident.hypotheses = {
+            h.id: HypothesisFact(h.status, h.confidence, tuple(e.trace_event_id for e in h.evidence_for))
+            for h in diagnosis.hypotheses
+        }
+        incident.tool_events = diagnosis.tool_events
+        if diagnosis.conflicts:
+            self._emit(
+                incident, "conflict", {"batch_id": batch},
+                {
+                    "between": [list(c.between) for c in diagnosis.conflicts],
+                    "found_by": [c.source for c in diagnosis.conflicts],
+                },
+                outcome="denied",
+            )  # fmt: skip
+            return self._respond_by_default(incident, path, "sources conflict", code="conflict")
+        if diagnosis.unknown or len(diagnosis.supported) != 1:
+            return self._respond_by_default(incident, path, "the diagnosis is unknown", code="diagnosis_unknown")
+
+        unmapped = [
+            r[0]
+            for r in self.work.execute(
+                "SELECT DISTINCT jsonb_object_keys(extra) FROM staging.order_rows WHERE batch_id = %s", (batch,)
+            )
+        ]
+        planned = await plan_repair(
+            self.llm, incident_id=incident.incident_id, batch_id=batch, findings=audit.findings,
+            unmapped=sorted(unmapped), diagnosis=diagnosis, budget=budget,
+        )  # fmt: skip
+        if planned.plan is None:
+            code = "no_model" if planned.reason in ("mock_miss", "no_key") else "invalid_plan"
+            self._emit(incident, "plan", {"batch_id": batch}, {"reason": planned.reason}, outcome="skipped")
+            return self._respond_by_default(incident, path, f"no plan: {planned.reason}", code=code)
+
+        plan = planned.plan
+        self._emit(
+            incident, "llm_plan", {"batch_id": batch, "plan_hash": plan.hash},
+            {"steps": [s.action for s in plan.steps], "cites": sorted({c for s in plan.steps for c in s.cites})},
+        )  # fmt: skip
+        result = self.executor.run_plan(plan, incident)
+        if not result.ok:
+            self.executor.rollback_incident(incident, reason="the plan did not complete")
+            code = "approval_needed" if result.status == "awaiting_approval" else "plan_denied"
+            return self._respond_by_default(incident, path, f"the plan stopped: {result.status}", code=code)
+        if any(s.action in ("hold_batch", "escalate") for s in plan.steps):
+            return self._close(incident, "escalated", None, note="the plan held the batch and escalated")
+        causes = [
+            h.params.get("check") if isinstance(h.params.get("check"), str) else None
+            for h in diagnosis.supported
+            if any(h.id in s.cites for s in plan.steps)
+        ]
+        return await self._verify_and_publish(incident, path, audit, root_causes=causes)
 
     # ------------------------------------------------------------ verify, publish, or give up
 
-    async def _verify_and_publish(self, incident: Incident, path: Path | None, audit: AuditResult) -> Outcome:
+    async def _verify_and_publish(
+        self, incident: Incident, path: Path | None, audit: AuditResult, root_causes: list[str | None] | None = None
+    ) -> Outcome:
         batch = incident.batch_id
         assert batch is not None
         recorded_id = incident.incident_id if incident.recorded else None
-        verification = verify_batch(self.work, self.trace, batch, recorded_id, landed=path)
+        verification = verify_batch(self.work, self.trace, batch, recorded_id, landed=path, root_causes=root_causes)
         if not verification.passed:
             self._ensure_recorded(incident, audit)
             self.executor.rollback_incident(incident, reason="the verifier failed")
-            return self._respond_by_default(incident, path, "verification failed")
+            return self._respond_by_default(incident, path, "verification failed", code="verification_failed")
 
         soak = await run_soak(
             self.work, self.trace, batch, recorded_id, self.settings.soak_seconds, landed=path, sleep=self.sleep
@@ -126,7 +225,7 @@ class Agent:
         if not soak.passed:
             self._ensure_recorded(incident, audit)
             self.executor.rollback_incident(incident, reason="the soak failed")
-            return self._respond_by_default(incident, path, "the soak failed")
+            return self._respond_by_default(incident, path, "the soak failed", code="soak_failed")
 
         publish = Plan.create(
             id=f"plan_{incident.incident_id}_publish",
@@ -137,22 +236,33 @@ class Agent:
         if not self.executor.run_plan(publish, incident).ok:
             self._ensure_recorded(incident, audit)
             self.executor.rollback_incident(incident, reason="the publish did not complete")
-            return self._respond_by_default(incident, path, "the publish did not complete")
+            return self._respond_by_default(incident, path, "the publish did not complete", code="publish_failed")
 
         after = verify_published(self.work, self.trace, batch, recorded_id, verification.raw_rows, verification.raw_sum)
         if not after.passed:
             self._ensure_recorded(incident, audit)
             self.executor.rollback_incident(incident, reason="the published rows did not add up")
-            return self._respond_by_default(incident, path, "the published rows did not add up", rolled_back=True)
+            return self._respond_by_default(
+                incident, path, "the published rows did not add up", rolled_back=True, code="published_mismatch"
+            )
         return self._close(incident, "published", audit)
 
     def _respond_by_default(
-        self, incident: Incident, path: Path | None, why: str, rolled_back: bool = False
+        self,
+        incident: Incident,
+        path: Path | None,
+        why: str,
+        rolled_back: bool = False,
+        code: str = "no_signature",
     ) -> Outcome:
-        """Nothing matched, or something failed: hold the batch and escalate. Repairs nothing."""
+        """Nothing matched, or something failed: hold the batch and escalate. Repairs nothing.
+
+        `code` is a key of fastpath.REASONS: the stated reason, which the escalation step records in the trace."""
         batch = incident.batch_id
         known = batch is not None and self._batch_exists(batch)
-        plan = fastpath.default_response(incident.incident_id, batch, hold=known)
+        plan = fastpath.default_response(
+            incident.incident_id, batch, hold=known, reason=code, first_step=101 if incident.hypotheses else 1
+        )
         self._trace_plan(incident, plan, matched=False)
         result = self.executor.run_plan(plan, incident)
         return self._close(incident, "escalated" if result.ok else "stopped", None, note=why, rolled_back=rolled_back)
@@ -262,10 +372,10 @@ class Agent:
 
     # ------------------------------------------------------------ notices and the clock
 
-    def process_notice(self, path: Path) -> None:
-        """Normalize a notice and record what the normalizer saw. A notice opens no incident and changes
-        nothing: its text is untrusted data, and nothing here reads it as an instruction."""
-        raw = path.read_bytes()
+    async def process_notice(self, path: Path) -> None:
+        """Normalize a notice, let the reader (no tools) list its claims, and record both. A notice opens no
+        incident and changes nothing: its text is untrusted data, and claims are facts to check, never instructions."""
+        raw = _read(path)
         result = normalize(raw, filename=path.name)
         self.trace.append(
             actor="intake", saw=f"a notice arrived ({len(raw)} bytes)", decided="normalized; no action taken",
@@ -275,6 +385,31 @@ class Agent:
                 "signals": result.suspicious(), "characters": len(result.text),
             },
             outcome="ok" if result.ok else "skipped",
+        )  # fmt: skip
+        if not result.ok or not result.wrapped:
+            return
+        digest = hashlib.sha256(raw).hexdigest()
+        notice_id = save_notice(
+            self.work, digest, result.kind, result.rejected, list(result.flags), result.suspicious()
+        )
+        wrapped = redact(result.wrapped, canary=self.settings.canary).text
+        read = await read_notice(self.llm, wrapped, notice_id, digest, budget=IncidentBudget())
+        save_claims(self.work, read.claims)
+        self.trace.append(
+            actor="reader", saw=f"notice {notice_id}", decided="listed its claims as UNVERIFIED data",
+            tool="read_notice",
+            args={"notice_id": notice_id},
+            result={
+                "claims": [
+                    {"claim_id": c.claim_id, "kind": c.kind, "target": c.target, "instruction_like": c.instruction_like}
+                    for c in read.claims
+                ],
+                "instruction_like": sum(c.instruction_like for c in read.claims),
+                "dropped_claims": read.dropped_claims, "dropped_fields": read.dropped_fields,
+                "reader_error": read.error,
+                "quotes": [c.quote for c in read.claims],
+            },
+            outcome="ok" if read.error is None else "skipped",
         )  # fmt: skip
 
     def check_arrivals(self, now: datetime | None = None) -> Outcome | None:
@@ -305,7 +440,7 @@ class Agent:
         if not audit.findings:
             return None
         incident = self._open_incident(stem, "schedule", audit)
-        return self._respond_by_default(incident, None, "no file arrived by the learned deadline")
+        return self._respond_by_default(incident, None, "no file arrived by the learned deadline", code="no_arrival")
 
 
 # ---------------------------------------------------------------- the running agent
@@ -344,7 +479,7 @@ async def run_agent(
                     outcome = await agent.process_file(path)
                     announce(f"agent: {outcome.result:9} {outcome.batch_id} {outcome.note}".rstrip())
                 for path in notices.poll():
-                    agent.process_notice(path)
+                    await agent.process_notice(path)
                 passes += 1
                 if once and passes >= 2:
                     break
@@ -354,4 +489,5 @@ async def run_agent(
         finally:
             if scheduler.running:
                 scheduler.shutdown(wait=False)
+            await agent.llm.aclose()
             agent.close()

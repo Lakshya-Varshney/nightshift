@@ -135,6 +135,20 @@ def check_raw_unchanged(connection: psycopg.Connection, batch_id: str, landed: P
     return Check("raw_unchanged", ok, detail)
 
 
+def check_root_cause(auditor: Check, causes: list[str | None]) -> Check:
+    """The diagnosed root cause's own check must now pass: the auditor check the hypothesis said it explains no longer
+    fires. A hypothesis that named no known check cannot be verified, so it fails closed."""
+    remaining = set(auditor.detail["checks"])
+    named = [c for c in causes if c]
+    unnamed = len(causes) - len(named)
+    still = sorted(c for c in named if c in remaining)
+    return Check(
+        "root_cause_cleared",
+        bool(named) and not unnamed and not still,
+        {"causes": sorted(set(named)), "still_present": still, "unnamed": unnamed},
+    )
+
+
 def verify_batch(
     connection: psycopg.Connection,
     trace: TraceWriter,
@@ -142,8 +156,11 @@ def verify_batch(
     incident_id: str | None,
     *,
     landed: Path | None = None,
+    root_causes: list[str | None] | None = None,
 ) -> Verification:
-    """Run every check, then have the database record the result. Traces one event with all of it."""
+    """Run every check, then have the database record the result. Traces one event with all of it.
+
+    `root_causes` (a model-diagnosed repair only) lists the auditor check each cited hypothesis claims to explain."""
     content, _ = _receipt(connection, batch_id)
     raw_rows, raw_sum = raw_file_totals(content)
     checks = [
@@ -152,6 +169,8 @@ def verify_batch(
         check_grain(connection, batch_id),
         check_raw_unchanged(connection, batch_id, landed),
     ]
+    if root_causes is not None:
+        checks.append(check_root_cause(checks[0], root_causes))
     findings = int(checks[0].detail["findings"])
     row = connection.execute(
         "SELECT prod.record_verification(%s, %s, %s, %s, %s::jsonb)",

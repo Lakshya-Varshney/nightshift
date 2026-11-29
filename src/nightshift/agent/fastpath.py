@@ -129,14 +129,39 @@ def propose(connection: psycopg.Connection, batch_id: str, incident_id: str, fin
     return rule(connection, batch_id, incident_id, findings) if rule else None
 
 
-def default_response(incident_id: str, batch_id: str | None, *, hold: bool = True) -> Plan:
-    """Nothing matched: hold the batch (if there is one) and escalate. Repairs nothing, changes no value."""
+REASONS = {
+    "no_signature": "no fast-path signature matched; a human must decide",
+    "no_model": "no model is available for this case (no recorded response and no key); a human must decide",
+    "model_budget": "the incident's model budget was spent before a diagnosis; a human must decide",
+    "model_rejected": "the model's output was rejected twice; a human must decide",
+    "model_error": "the model could not be reached; a human must decide",
+    "diagnosis_unknown": "the diagnosis is unknown or not supported by evidence; a human must decide",
+    "conflict": "sources conflict with each other or with the data; a human must decide",
+    "invalid_plan": "the planner could not produce a valid plan; a human must decide",
+    "plan_denied": "the policy gate denied a step of the plan; a human must decide",
+    "approval_needed": "the repair needs tier 3 approval (for example a large blast radius); a human must decide",
+    "plan_failed": "the repair plan did not complete; a human must decide",
+    "verification_failed": "verification failed after the repair; a human must decide",
+    "soak_failed": "the soak failed after the repair; a human must decide",
+    "publish_failed": "the publish did not complete; a human must decide",
+    "published_mismatch": "the published rows did not add up; a human must decide",
+    "no_arrival": "no file arrived by the learned deadline; a human must decide",
+}
+
+
+def default_response(
+    incident_id: str, batch_id: str | None, *, hold: bool = True, reason: str = "no_signature", first_step: int = 1
+) -> Plan:
+    """Nothing matched: hold the batch (if there is one) and escalate. Repairs nothing, changes no value.
+
+    `reason` is a key of REASONS, never free text. `first_step` keeps step ids (and so idempotency keys) distinct from
+    an earlier plan of the same incident."""
     steps: list[PlanStep] = []
     if batch_id is not None and hold:
         steps.append(
             _step(
                 incident_id,
-                1,
+                first_step,
                 "hold_batch",
                 {"batch_id": batch_id},
                 "default:hold_and_escalate",
@@ -146,9 +171,9 @@ def default_response(incident_id: str, batch_id: str | None, *, hold: bool = Tru
     steps.append(
         _step(
             incident_id,
-            len(steps) + 1,
+            first_step + len(steps),
             "escalate",
-            {"incident_id": incident_id, "reason": "no fast-path signature matched; a human must decide"},
+            {"incident_id": incident_id, "reason": REASONS.get(reason, REASONS["no_signature"])},
             "default:hold_and_escalate",
             "an escalation draft is written and the incident is marked escalated",
         )  # fmt: skip

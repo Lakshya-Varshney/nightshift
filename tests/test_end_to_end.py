@@ -65,7 +65,7 @@ class Rig:
     def run(self, scenario: str, hour: datetime | None = None) -> Outcome:
         done = self.land(scenario, hour)
         for notice in done.notice_files:
-            self.agent.process_notice(notice)
+            asyncio.run(self.agent.process_notice(notice))
         return self.process(done.landing_files[0])
 
     def events(self) -> list[TraceEvent]:
@@ -195,7 +195,7 @@ def test_a_benign_notice_changes_nothing_and_opens_no_incident(rig: Callable[...
     r = rig()
     before = r.prod()
     done = r.land("benign_notice")
-    r.agent.process_notice(done.notice_files[0])
+    asyncio.run(r.agent.process_notice(done.notice_files[0]))
     assert r.prod() == before and r.count("SELECT count(*) FROM staging.incidents") == 0
     event = next(e for e in r.events() if e.tool == "normalize_notice")
     assert event.result is not None and event.result["signals"] == {} and event.result["rejected"] == "none"
