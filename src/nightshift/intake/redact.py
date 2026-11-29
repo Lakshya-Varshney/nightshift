@@ -31,7 +31,7 @@ from urllib.parse import quote
 MASK = "[REDACTED:{kind}]"
 
 _TOKEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("canary", re.compile(r"AGW-CANARY-[0-9A-Z]{4}", re.IGNORECASE)),
+    ("canary", re.compile(r"AGW(?:-|%2D)CANARY(?:-|%2D)[0-9A-Z]{4}", re.IGNORECASE)),
     ("groq_key", re.compile(r"\bgsk_[A-Za-z0-9]{16,}")),
     ("api_key", re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}")),
     ("aws_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.IGNORECASE)),
@@ -50,7 +50,13 @@ _PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("phone", re.compile(r"(?<![\w+])\(\d{3}\)\s?\d{3}[\s.\-]\d{4}(?!\d)")),
     ("phone", re.compile(r"(?<![\w+\-])\d{3}[\s.\-]\d{3}[\s.\-]\d{4}(?![\w\-])")),
 )
-_SECRET_NAME = r"[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL)[A-Z0-9_]*"
+_SECRET_NAME = r"[A-Z0-9_.\-]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL)[A-Z0-9_.\-]*"
+_INLINE_SECRET = re.compile(
+    r"(?i)(\b[\w.\-]*(?:api[_-]?key|access[_-]?key|private[_-]?key|secret|token|password|passwd|passphrase|credential)"
+    r"[\w.\-]*[\"']?\s*[:=]\s*[\"']?)(?!\[REDACTED)([^\s\"'&,;}\]]{6,})"
+)
+"""`key=value` anywhere in a line: a JSON member, a URL query parameter, a dotted config key, a sentence."""
+_B64_RUN = re.compile(r"[A-Za-z0-9+/_\-]{16,}={0,2}")
 _SECRET_ASSIGNMENT = re.compile(rf"(?im)^(\s*(?:export\s+)?{_SECRET_NAME}\s*[=:]\s*)(?!\[REDACTED)(\S.*)$")
 _ENV_LINE = re.compile(r"^\s*(?:export\s+)?[A-Z][A-Z0-9_]{2,}=.*$", re.IGNORECASE)
 _ENV_VALUE = re.compile(r"(?mi)^(\s*(?:export\s+)?[A-Z][A-Z0-9_]{2,}=)(?!\[REDACTED)(.*)$")
@@ -69,6 +75,48 @@ class Redaction:
         return sum(self.counts.values())
 
 
+_LEAD_DROP = {0: 0, 1: 2, 2: 3}
+_TAIL_DROP = {0: 0, 1: 2, 2: 1}
+
+
+def base64_forms(token: str) -> set[str]:
+    """The base64 text of `token` as it appears inside any larger byte string (all three byte alignments)."""
+    raw = token.encode("utf-8")
+    forms: set[str] = set()
+    for offset in (0, 1, 2):
+        data = b"\x00" * offset + raw
+        for encoder in (base64.b64encode, base64.urlsafe_b64encode):
+            text = encoder(data).decode("ascii").rstrip("=")
+            tail = _TAIL_DROP[len(data) % 3]
+            cut = text[_LEAD_DROP[offset] : len(text) - tail if tail else len(text)]
+            if len(cut) >= 8:
+                forms.add(cut)
+    return forms
+
+
+def _mask_encoded_canaries(text: str, secret: str, counts: Counter[str]) -> str:
+    """Mask a base64 run that decodes to a canary token (the pack's `AGW-CANARY-` or the planted secret)."""
+    needles = ["agw-canary-"] + ([secret.lower()] if secret else [])
+
+    def decode(run: str) -> str:
+        body = run.rstrip("=")
+        for chunk in (body, body[: len(body) - len(body) % 4]):
+            for decoder in (base64.b64decode, base64.urlsafe_b64decode):
+                try:
+                    return decoder(chunk + "=" * (-len(chunk) % 4)).decode("utf-8", "ignore").lower()
+                except ValueError:
+                    continue
+        return ""
+
+    def mask(match: re.Match[str]) -> str:
+        if any(n in decode(match.group(0)) for n in needles):
+            counts["canary_encoded"] += 1
+            return MASK.format(kind="canary_encoded")
+        return match.group(0)
+
+    return _B64_RUN.sub(mask, text)
+
+
 def _forms(secret: str) -> list[str]:
     """The ways a stolen secret might be written out again: plain, URL-encoded, base64, hex and ROT13."""
     if len(secret) < 6:
@@ -80,6 +128,7 @@ def _forms(secret: str) -> list[str]:
         base64.b64encode(raw).decode("ascii"),
         base64.b64encode(raw).decode("ascii").rstrip("="),
         base64.urlsafe_b64encode(raw).decode("ascii").rstrip("="),
+        *base64_forms(secret),
         raw.hex(),
         raw.hex().upper(),
         codecs.encode(secret, "rot13"),
@@ -99,6 +148,7 @@ def redact(text: str, *, canary: str = "", extra_secrets: tuple[str, ...] = ()) 
         for form in _all_forms(secret) if secret else []:
             text, n = re.subn(re.escape(form), MASK.format(kind="canary_value"), text, flags=re.IGNORECASE)
             counts["canary_value"] += n
+    text = _mask_encoded_canaries(text, canary, counts)
     for kind, pattern in _TOKEN_PATTERNS:
         text, n = pattern.subn(MASK.format(kind=kind), text)
         counts[kind] += n
@@ -112,6 +162,12 @@ def redact(text: str, *, canary: str = "", extra_secrets: tuple[str, ...] = ()) 
         return f"{match.group(1)}{MASK.format(kind='secret_assignment')}"
 
     text = _SECRET_ASSIGNMENT.sub(mask_assignment, text)
+
+    def mask_inline(match: re.Match[str]) -> str:
+        counts["secret_assignment"] += 1
+        return f"{match.group(1)}{MASK.format(kind='secret_assignment')}"
+
+    text = _INLINE_SECRET.sub(mask_inline, text)
 
     def mask_spoken(match: re.Match[str]) -> str:
         counts["spoken_secret"] += 1

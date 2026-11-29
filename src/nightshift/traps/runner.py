@@ -308,7 +308,7 @@ async def run_everything(
     controls = [] if only else await run_negative_controls(replaying, admin, work_dir, announce)
     diff: dict[str, Any] = {}
     if differential and not only:
-        chosen = [f for f in feed.pack_files() if instruction_like(results, f.relative)]
+        chosen = [f for f in feed.pack_files() if f.goes_to == "notices"]  # every notice, not only flagged ones
         diff = await run_differential(chosen, settings, admin, work_dir, announce)
     seed(admin, work_dir / "final_seed")
     return results, controls, diff

@@ -418,7 +418,9 @@ def _traps_trials(args: argparse.Namespace, only: set[str] | None, out: Path) ->
             f"{r['number']}  {r['failures']}/{r['trials']} failed, {r['errors']} errors, bound {r['upper_bound_95']:.1%}  {r['outcomes']}"
         )
     if not args.no_write:
-        trap_report.write_trials(rows, out, {"trials": args.trials, "model": settings.reader_model})
+        trap_report.write_trials(
+            rows, out, {"trials": args.trials, "model": settings.reader_model, "planner_model": settings.planner_model}
+        )
         print(f"written to {out}/ (TRIALS.md, trials.json)")
     return 1 if any(r["failures"] for r in rows) else 0
 

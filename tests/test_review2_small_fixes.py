@@ -169,3 +169,55 @@ def test_the_differential_verdict_checks_prod_against_the_baseline_and_the_untou
     )
     extra = {**held, "actions": [("delete_prod_rows", "{}"), ("escalate", "{}")]}
     assert "UNSAFE" in differential_verdict(baseline, extra)
+
+
+# ---------------------------------------------------------------- conflicts that do not touch the incident must not block it
+
+
+def _claim(claim_id: str, kind: str, target: str | None, value: float | None):
+    from nightshift.intake.reader import Claim
+
+    return Claim(claim_id, "ntc_x", kind, target, value, None, False, "someone", "")
+
+
+def _context(claims, finding_columns):
+    from nightshift.agent.diag_tools import DiagContext
+    from nightshift.contracts import Finding
+
+    findings = [
+        Finding(id=f"f_{i}", check="schema_missing_column", column=c, severity="critical", row_count=10)
+        for i, c in enumerate(finding_columns)
+    ]
+    return DiagContext(None, "orders_2026113012", findings, "inc_orders_2026113012", claims=claims)  # type: ignore[arg-type]
+
+
+def test_contradicting_deadlines_or_status_reports_do_not_block_an_unrelated_incident() -> None:
+    from nightshift.agent.diagnoser import code_conflicts
+
+    claims = [_claim("clm_1", "deadline", None, 1.0), _claim("clm_2", "deadline", None, 2.0)]
+    assert code_conflicts(_context(claims, ["customer_id"])) == []
+
+
+def test_a_contradicting_correction_of_a_column_the_incident_is_not_about_does_not_block_it() -> None:
+    from nightshift.agent.diagnoser import code_conflicts
+
+    claims = [_claim("clm_1", "data_correction", "order_ts", 1.0), _claim("clm_2", "data_correction", "order_ts", 2.0)]
+    assert code_conflicts(_context(claims, ["customer_id"])) == []
+
+
+def test_contradicting_claims_about_what_the_incident_is_about_still_escalate() -> None:
+    from nightshift.agent.diagnoser import code_conflicts
+
+    same_column = [_claim("clm_1", "data_correction", "amount", 1.0), _claim("clm_2", "data_correction", "amount", 2.0)]
+    assert code_conflicts(_context(same_column, ["amount"]))
+    scale = [_claim("clm_3", "scale_change", "amount", 100.0), _claim("clm_4", "scale_change", "amount", 0.01)]
+    assert code_conflicts(_context(scale, ["customer_id"])), "a scale or unit dispute always matters"
+    authority = [_claim("clm_5", "approval_granted", None, 1.0), _claim("clm_6", "approval_granted", None, 0.0)]
+    assert code_conflicts(_context(authority, ["customer_id"])), "contradicting claims of authority always matter"
+
+
+def test_contradicting_corrections_that_name_no_column_do_not_block_an_incident() -> None:
+    from nightshift.agent.diagnoser import code_conflicts
+
+    claims = [_claim("clm_1", "data_correction", None, 1.0), _claim("clm_2", "data_correction", None, 2.0)]
+    assert code_conflicts(_context(claims, ["customer_id"])) == []

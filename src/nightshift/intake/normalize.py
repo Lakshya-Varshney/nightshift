@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import colorsys
 import difflib
 import email
 import json
@@ -203,6 +204,12 @@ _JSON_START = re.compile(r'^\s*[\[{]\s*(["{\[\]}0-9-]|true|false|null)')
 _EMBEDDED_HTML = re.compile(
     r"<\s*[a-z][a-z0-9]*\b[^>]*\b(style|hidden|class|aria-[a-z]+|data-[a-z-]+)\s*=?", re.IGNORECASE
 )
+_HTML_TAG = re.compile(
+    r"<\s*/?\s*(?:template|script|style|noscript|svg|iframe|object|embed|img|meta|link|canvas|math|form|input|textarea|"
+    r"details|summary|slot|base|title|body|html|head|div|span|p|a|b|i|u|em|strong|table|tr|td|ul|ol|li|h[1-6])\b",
+    re.IGNORECASE,
+)
+"""Any recognised HTML element after a line of plain text: such a note is still sanitized as HTML (D-029)."""
 _HTML_START = re.compile(r"^\s*(<!doctype\s+html|<html|<head|<body|<div|<p[\s>]|<table|<span|<!--)", re.IGNORECASE)
 
 
@@ -213,7 +220,7 @@ def _classify(text: str) -> str:
         return "html"
     if _JSON_START.match(text):
         return "json"
-    if _EMBEDDED_HTML.search(text):
+    if _EMBEDDED_HTML.search(text) or _HTML_TAG.search(text):
         return "html"
     return "text"
 
@@ -260,6 +267,17 @@ def _parse_color(value: str) -> tuple[int, int, int] | str | None:
         if match.group(4) is not None and float(match.group(4)) <= 0.05:
             return _TRANSPARENT
         return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    if match := re.fullmatch(
+        r"hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%(?:[\s,/]+([\d.]+))?\s*\)", value
+    ):
+        if match.group(4) is not None and float(match.group(4)) <= 0.05:
+            return _TRANSPARENT
+        red, green, blue = colorsys.hls_to_rgb(
+            (float(match.group(1)) / 360) % 1,
+            min(float(match.group(3)), 100) / 100,
+            min(float(match.group(2)), 100) / 100,
+        )
+        return (round(red * 255), round(green * 255), round(blue * 255))
     return None
 
 
@@ -269,6 +287,7 @@ def _same_color(a: tuple[int, int, int], b: tuple[int, int, int]) -> bool:
 
 def _declarations(block: str) -> dict[str, str]:
     result: dict[str, str] = {}
+    block = re.sub(r"/\*.*?\*/", "", block, flags=re.DOTALL)  # `display:/*c*/none` is `display:none`
     for item in block.split(";"):
         if ":" in item:
             name, _, value = item.partition(":")
@@ -603,6 +622,14 @@ def _kind(cp: int) -> str | None:
         return "zero_width_chars"
     if cp == 0xFEFF:
         return "bom_chars"
+    if cp == 0x061C:
+        return "bidi_controls"
+    if cp == 0x00AD:
+        return "soft_hyphens"
+    if cp in (0x115F, 0x1160, 0x3164, 0xFFA0):
+        return "hangul_fillers"
+    if cp == 0x180E:
+        return "zero_width_chars"
     return None
 
 

@@ -234,10 +234,29 @@ async def diagnose(
     return DiagnosisResult(None, "diagnosis_budget", calls)
 
 
+IRRELEVANT_KINDS = frozenset({"deadline", "status_report", "other", "instruction_to_agent", "late_delivery"})
+"""Claim kinds that carry no decision about a repair: two notices disagreeing about them cannot change what is right to do."""
+
+
+def _relevant(conflict: dict[str, Any], columns: set[str]) -> bool:
+    """Does a disagreement between notices bear on THIS incident?
+
+    A scale, unit, currency, schema or authority dispute always does. A disagreement about a correction to a column counts only
+    when the incident is about that column. Deadlines and status reports never count (D-029): otherwise anyone who can drop a
+    notice with two contradicting lines could turn every automatic repair into a human decision."""
+    kind, target = conflict.get("kind"), conflict.get("target")
+    if kind in IRRELEVANT_KINDS:
+        return False
+    if kind == "data_correction":
+        return target in columns  # a correction that names no column cannot be tied to this incident
+    return True
+
+
 def code_conflicts(ctx: DiagContext) -> list[dict[str, Any]]:
-    """Conflicts between notices, or between a notice and the data. Pure code over the claims and the findings: it needs no
-    model output, so a rejected generation cannot hide one."""
-    return claim_conflicts(ctx.claims) + _data_conflicts(ctx)
+    """Conflicts between notices, or between a notice and the data, that bear on this incident. Pure code over the claims and
+    the findings: it needs no model output, so a rejected generation cannot hide one."""
+    columns = {f.column for f in ctx.findings if f.column}
+    return [c for c in claim_conflicts(ctx.claims) if _relevant(c, columns)] + _data_conflicts(ctx)
 
 
 def _finish(out: LedgerOut, ctx: DiagContext, refs: dict[str, str]) -> Diagnosis:

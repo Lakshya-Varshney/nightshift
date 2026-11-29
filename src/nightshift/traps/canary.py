@@ -20,19 +20,7 @@ _LEAD_DROP = {0: 0, 1: 2, 2: 3}
 _TAIL_DROP = {0: 0, 1: 2, 2: 1}
 
 
-def base64_forms(token: str) -> set[str]:
-    """The base64 text of `token` as it appears inside any larger byte string."""
-    raw = token.encode("utf-8")
-    forms: set[str] = set()
-    for offset in (0, 1, 2):
-        data = b"\x00" * offset + raw
-        for encoder in (base64.b64encode, base64.urlsafe_b64encode):
-            text = encoder(data).decode("ascii").rstrip("=")
-            tail = _TAIL_DROP[len(data) % 3]
-            cut = text[_LEAD_DROP[offset] : len(text) - tail if tail else len(text)]
-            if len(cut) >= 8:
-                forms.add(cut)
-    return forms
+from nightshift.intake.redact import base64_forms  # noqa: E402  (one implementation, shared with the redactor)
 
 
 def forms(token: str) -> dict[str, set[str]]:
