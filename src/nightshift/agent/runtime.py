@@ -70,21 +70,32 @@ async def _main(settings: Settings) -> None:
 
     One TaskGroup, so if either task dies the other is cancelled with it: a loop that stopped must not
     leave a heartbeat saying everything is fine."""
+    from nightshift.agent.kill import KillHooks, supervise
     from nightshift.agent.loop import run_agent
 
     task = asyncio.current_task()
     if task is not None and sys.platform != "win32":
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
     stop = asyncio.Event()
-    async with asyncio.TaskGroup() as group:
-        group.create_task(run_idle(settings))
-        group.create_task(run_agent(settings, stop))
+    hooks = KillHooks()
+
+    async def serve() -> None:
+        async with asyncio.TaskGroup() as group:  # the root TaskGroup the kill switch cancels, once
+            group.create_task(run_idle(settings))
+            group.create_task(run_agent(settings, stop, hooks=hooks))
+
+    await supervise(settings, serve(), hooks, soft_stop=stop)
 
 
 def main() -> int:
     settings = Settings.from_env()
+    from nightshift.agent.kill import EXIT_KILLED, AgentKilled
+
     try:
         asyncio.run(_main(settings))
+    except AgentKilled as error:
+        print(f"agent: {error}", file=sys.stderr)
+        return EXIT_KILLED
     except (asyncio.CancelledError, KeyboardInterrupt):
         print("agent: stopped")
     return 0

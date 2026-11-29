@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -13,16 +15,32 @@ from nightshift.config import Role, Settings
 
 Connect = Callable[..., psycopg.Connection]
 
+if sys.platform == "win32":  # psycopg 3 cannot use the default Windows event loop (CLAUDE.md golden rule 9)
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
 # The soak re-checks a verified batch for a few real seconds before it publishes. Tests that are not about the soak
 # must not wait for it; the soak tests pass their own seconds and an injected sleep.
 os.environ.setdefault("NS_SOAK_SECONDS", "0")
+
+
+def restore_agent(admin: psycopg.Connection) -> None:
+    """Undo a kill: the agent may log in, the kill flag is off, and the newest signal is not a kill. A kill test that
+    fails half way must not leave the role locked out for every test after it."""
+    admin.execute("ALTER ROLE ns_agent LOGIN")
+    admin.execute("UPDATE control.flags SET value = 'off' WHERE name = 'kill_switch' AND value <> 'off'")
+    latest = admin.execute("SELECT kind FROM control.kill_signals ORDER BY id DESC LIMIT 1").fetchone()
+    if latest and latest[0] == "kill":
+        admin.execute(
+            "INSERT INTO control.kill_signals (kind, issued_by, reason) VALUES ('unkill', 'tests', 'restore')"
+        )
 
 
 @pytest.fixture(scope="session")
 def database() -> None:
     """Skip database tests, with the fix in the message, when Postgres is not up."""
     try:
-        psycopg.connect(Settings.for_host("admin").db.conninfo(), connect_timeout=3).close()
+        with psycopg.connect(Settings.for_host("admin").db.conninfo(), connect_timeout=3, autocommit=True) as admin:
+            restore_agent(admin)  # a run that was interrupted during a kill test must not poison this one
     except psycopg.OperationalError as error:
         pytest.skip(f"database not reachable ({str(error).strip()}); run: docker compose up -d --wait db")
 

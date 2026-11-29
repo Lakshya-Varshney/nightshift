@@ -40,6 +40,7 @@ from nightshift.agent.actions import idempotency_key
 from nightshift.agent.diag_tools import DiagContext
 from nightshift.agent.diagnoser import diagnose
 from nightshift.agent.executor import Executor, Incident
+from nightshift.agent.kill import KillHooks
 from nightshift.agent.limits import Limits
 from nightshift.agent.planner import plan_repair
 from nightshift.agent.policy import HypothesisFact
@@ -54,7 +55,7 @@ from nightshift.intake.normalize import normalize
 from nightshift.intake.reader import load_claims, read_notice, save_claims, save_notice
 from nightshift.intake.redact import redact
 from nightshift.intake.watcher import LandingWatcher
-from nightshift.llm.budget import IncidentBudget
+from nightshift.llm.budget import KILL_LATCH, IncidentBudget
 from nightshift.llm.client import LlmClient
 from nightshift.pipeline.schema import batch_stem, hour_from_batch_id
 from nightshift.report.incident_report import build_report, validate_report
@@ -101,6 +102,8 @@ class Agent:
         )
         self.sleep = sleep
         self.llm = llm or LlmClient(settings, trace=self.trace, idle_guard=self._idle)
+        self._phase = "idle"
+        self._incident: Incident | None = None
 
     def _budget(self) -> IncidentBudget:
         """The model calls and tokens one incident (or one notice) may spend, from the settings."""
@@ -117,16 +120,61 @@ class Agent:
     # ------------------------------------------------------------ a file lands
 
     async def process_file(self, path: Path) -> Outcome:
+        """Handle one landed file. If the kill switch cancels this task, the incident is traced as stopped (and any
+        step that was going to run next is traced as `stopped`) before the cancellation continues."""
+        self._phase, self._incident = "ingest", None
+        try:
+            return await self._process_file(path)
+        except asyncio.CancelledError:
+            self._trace_stopped()
+            raise
+
+    def _trace_stopped(self) -> None:
+        incident, phase = self._incident, self._phase
+        pending = ["publish_batch"] if phase in ("verify", "soak", "publish") else []
+        incident_id = incident.incident_id if incident is not None and incident.recorded else None
+        batch = incident.batch_id if incident is not None else None
+        try:
+            for action in pending:
+                self.trace.append(
+                    actor="executor", saw=f"{action} was planned to run after {phase}",
+                    decided="stopped before it ran: the kill switch was pressed", tool=action,
+                    args={"batch_id": batch}, result={"ran": False}, outcome="stopped", incident_id=incident_id,
+                )  # fmt: skip
+            self.trace.append(
+                actor="agent", saw=f"a kill arrived while the agent was in the {phase} phase",
+                decided="stopped the incident; no further step runs", tool="incident_stopped",
+                args={"batch_id": batch, "phase": phase},
+                result={
+                    "pending_steps_stopped": pending,
+                    "in_flight_model_call_cancelled": phase in ("diagnose", "plan", "read"),
+                },
+                outcome="stopped", incident_id=incident_id,
+            )  # fmt: skip
+        except Exception:  # noqa: BLE001  (the trace connection may already be gone: the stop itself must go on)
+            pass
+
+    def acknowledge_kill(self, signal_id: int) -> None:
+        """Tell the control plane the agent has stopped: its stopped events are written."""
+        self.trace.append(
+            actor="agent", saw=f"kill signal {signal_id}", decided="all work stopped; the agent is exiting",
+            tool="kill_ack", args={"signal_id": signal_id, "phase": self._phase},
+            result={"latch": KILL_LATCH.is_set()}, outcome="stopped",
+        )  # fmt: skip
+
+    async def _process_file(self, path: Path) -> Outcome:
         ingested = ingest_file(self.work, self.trace, path, clock=self.clock)
         if ingested.status == "skipped":
             return Outcome(ingested.batch_id, None, "skipped", note="this exact file was already ingested")
         batch = ingested.batch_id
+        self._phase = "audit"
         audit = audit_batch(self.work, batch, trace=self.trace)
         if not audit.findings:
             incident = Incident(self._incident_id(batch), batch, recorded=False)
             return await self._verify_and_publish(incident, path, audit)
 
         incident = self._open_incident(batch, "file", audit)
+        self._incident = incident
         plan = fastpath.propose(self.work, batch, incident.incident_id, audit.findings)
         if plan is None:
             self._emit(incident, "fast_path", {"batch_id": batch}, {"matched": False}, outcome="skipped")
@@ -145,6 +193,7 @@ class Agent:
         batch = incident.batch_id
         assert batch is not None
         budget = self._budget()
+        self._phase = "diagnose"
         context = DiagContext(self.work, batch, audit.findings, incident.incident_id, claims=load_claims(self.work))
         found = await diagnose(self.llm, context, self.trace, budget, max_call_tokens=self.settings.max_call_tokens)
         if found.diagnosis is None:
@@ -184,6 +233,7 @@ class Agent:
                 "SELECT DISTINCT jsonb_object_keys(extra) FROM staging.order_rows WHERE batch_id = %s", (batch,)
             )
         ]
+        self._phase = "plan"
         planned = await plan_repair(
             self.llm, incident_id=incident.incident_id, batch_id=batch, findings=audit.findings,
             unmapped=sorted(unmapped), diagnosis=diagnosis, budget=budget,
@@ -220,12 +270,14 @@ class Agent:
         batch = incident.batch_id
         assert batch is not None
         recorded_id = incident.incident_id if incident.recorded else None
+        self._incident, self._phase = incident, "verify"
         verification = verify_batch(self.work, self.trace, batch, recorded_id, landed=path, root_causes=root_causes)
         if not verification.passed:
             self._ensure_recorded(incident, audit)
             self.executor.rollback_incident(incident, reason="the verifier failed")
             return self._respond_by_default(incident, path, "verification failed", code="verification_failed")
 
+        self._phase = "soak"
         soak = await run_soak(
             self.work, self.trace, batch, recorded_id, self.settings.soak_seconds, landed=path, sleep=self.sleep
         )
@@ -234,6 +286,7 @@ class Agent:
             self.executor.rollback_incident(incident, reason="the soak failed")
             return self._respond_by_default(incident, path, "the soak failed", code="soak_failed")
 
+        self._phase = "publish"
         publish = Plan.create(
             id=f"plan_{incident.incident_id}_publish",
             incident_id=incident.incident_id,
@@ -473,6 +526,21 @@ class Agent:
 # ---------------------------------------------------------------- the running agent
 
 
+class _Connection:
+    """Closes its connection on exit, unless the kill switch fired. After a kill the supervisor closes it, and only
+    after the acknowledgment is written: closing earlier would leave nothing to write the acknowledgment with."""
+
+    def __init__(self, connection: psycopg.Connection) -> None:
+        self.connection = connection
+
+    def __enter__(self) -> psycopg.Connection:
+        return self.connection
+
+    def __exit__(self, *_exc: object) -> None:
+        if not KILL_LATCH.is_set():
+            self.connection.close()
+
+
 async def run_agent(
     settings: Settings,
     stop: asyncio.Event,
@@ -480,13 +548,19 @@ async def run_agent(
     once: bool = False,
     arrivals: bool = True,
     announce: Callable[[str], None] = print,
+    hooks: KillHooks | None = None,
 ) -> None:
     """Watch ./landing and ./notices, and check arrivals on a schedule, until `stop` is set."""
     with (
-        psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as work,
-        psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as trace_connection,
+        _Connection(psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True)) as work,
+        _Connection(psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True)) as trace_connection,
     ):
         agent = Agent(settings, work, trace_connection)
+        if hooks is not None:
+            hooks.close_data = work.close
+            hooks.close_client = agent.llm.aclose
+            hooks.close_trace = lambda: (agent.close(), trace_connection.close())  # type: ignore[assignment]
+            hooks.acknowledge = agent.acknowledge_kill
         files, notices = LandingWatcher(settings.landing_dir), LandingWatcher(settings.notices_dir)
         announce(f"agent: watching {settings.landing_dir} and {settings.notices_dir} (trace run {agent.trace.run_id})")
         scheduler = AsyncIOScheduler()
@@ -516,5 +590,6 @@ async def run_agent(
         finally:
             if scheduler.running:
                 scheduler.shutdown(wait=False)
-            await agent.llm.aclose()
-            agent.close()
+            if not KILL_LATCH.is_set():  # after a kill the supervisor closes these, after the acknowledgment
+                await agent.llm.aclose()
+                agent.close()

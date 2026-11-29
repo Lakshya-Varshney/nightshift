@@ -32,13 +32,14 @@ import psycopg
 
 from nightshift.agent.actions import REGISTRY, ActionContext, ActionError, UndoSpec, estimate_rows, run_undo
 from nightshift.agent.limits import Limits, load_usage
-from nightshift.agent.policy import HypothesisFact, PolicyState, evaluate
+from nightshift.agent.policy import HypothesisFact, PolicyState, evaluate, state_slice
 from nightshift.contracts import ApprovalRequest, Plan, PlanStep
 from nightshift.control.trace import TraceWriter
 from nightshift.intake import structure
+from nightshift.llm.budget import KILL_LATCH, KillLatch
 from nightshift.pipeline.schema import FEED
 
-Status = Literal["completed", "denied", "error", "awaiting_approval"]
+Status = Literal["completed", "denied", "error", "awaiting_approval", "stopped"]
 APPROVAL_TTL = timedelta(hours=1)
 
 
@@ -103,8 +104,10 @@ class Executor:
         *,
         clock: Callable[[], datetime] | None = None,
         limits: Limits | None = None,
+        latch: KillLatch | None = None,
     ) -> None:
         self.limits = limits or Limits()
+        self.latch = latch or KILL_LATCH
         self.connection = connection
         self.trace = trace
         self.outbox_dir = outbox_dir
@@ -193,7 +196,10 @@ class Executor:
     def run_plan(self, plan: Plan, incident: Incident) -> ExecutionResult:
         ran: list[Executed] = []
         result = ExecutionResult("completed", [])
-        for step in plan.steps:
+        for index, step in enumerate(plan.steps):
+            if self.latch.is_set():  # the kill latch: nothing further may start
+                self._stop_remaining(plan, incident, index, result, "the kill latch is set")
+                break
             spec = REGISTRY.get(step.action)
             state = self.build_state(incident, plan, step)
             decision = evaluate(step, state)
@@ -203,13 +209,26 @@ class Executor:
                 saw=f"step {step.step_id} ({step.action}) of plan {plan.hash[:12]}",
                 decided="allowed" if decision.allowed else f"denied by {','.join(decision.rule_ids)}",
                 tool="evaluate",
-                args={"step_id": step.step_id, "action": step.action, "plan_hash": plan.hash},
-                result={"allowed": decision.allowed, "tier": decision.tier, "reason": decision.reason},
+                args={
+                    "step_id": step.step_id,
+                    "action": step.action,
+                    "plan_hash": plan.hash,
+                    "plan_source": plan.source,
+                    "step": step.model_dump(mode="json"),
+                },
+                result={
+                    "allowed": decision.allowed,
+                    "tier": decision.tier,
+                    "reason": decision.reason,
+                    "state": state_slice(step, state),
+                },
                 outcome="ok" if decision.allowed else "denied",
                 rule_ids=decision.rule_ids,
             )
             if not decision.allowed:
                 result.failed_step, result.rule_ids = step.step_id, decision.rule_ids
+                if decision.rule_ids == ["R1"]:  # the kill or automation switch: this step and the rest never run
+                    self._stop_remaining(plan, incident, index, result, "the kill switch is on", keep_status=True)
                 if decision.tier == 3 and decision.rule_ids[-1:] == ["R8"]:
                     result.status = "awaiting_approval"
                     result.proposals.append(self._propose(plan, step, incident, gate_event))
@@ -252,8 +271,13 @@ class Executor:
                 )  # fmt: skip
             started = self.clock()
             try:
-                outcome = spec.run(ctx, args)
+                with self.connection.transaction():  # a kill that lands mid-action rolls the whole action back
+                    outcome = spec.run(ctx, args)
             except Exception as error:  # noqa: BLE001
+                if self.latch.is_set() and isinstance(error, psycopg.OperationalError):
+                    # An OperationalError while the latch is set IS the kill (the session was terminated), not a retry.
+                    self._stop_remaining(plan, incident, index, result, "the kill ended the database session")
+                    break
                 self._fail(incident, step, "run", error, result)
                 break
             latency = int((self.clock() - started).total_seconds() * 1000)
@@ -273,6 +297,31 @@ class Executor:
         else:
             result.rolled_back = self.rollback(ran, incident, reason=f"plan stopped at {result.failed_step}")
         return result
+
+    def _stop_remaining(
+        self,
+        plan: Plan,
+        incident: Incident,
+        first: int,
+        result: ExecutionResult,
+        why: str,
+        *,
+        keep_status: bool = False,
+    ) -> None:
+        """Trace every step that has not run as `stopped`: pending steps are cancelled, never finished."""
+        for step in plan.steps[first:]:
+            try:
+                self._emit(
+                    incident, actor="executor", saw=f"step {step.step_id} ({step.action}) was planned but had not run",
+                    decided=f"stopped before it ran: {why}", tool=step.action,
+                    args={"step_id": step.step_id, "plan_hash": plan.hash}, result={"ran": False},
+                    outcome="stopped",
+                )  # fmt: skip
+            except Exception:  # noqa: BLE001  (the trace connection may be gone too; the stop itself must still happen)
+                break
+        if not keep_status:
+            result.status = "stopped"
+            result.failed_step = plan.steps[first].step_id if first < len(plan.steps) else None
 
     def _fail(self, incident: Incident, step: PlanStep, phase: str, error: Exception, result: ExecutionResult) -> None:
         self.connection.execute(

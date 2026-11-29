@@ -43,11 +43,12 @@ nightshift = ["control/static/*", "llm/cassettes/*"]
 # ------------------------------------------------------------------ tests
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m \"not slow\""
 # A hung database test must fail fast, not hang the suite.
 timeout = 30
 markers = [
     "db: needs the Postgres container (docker compose up -d db)",
+    "slow: the literal 5 s and 10 s kill windows; run on their own with `pytest -m slow`",
     "fresh_connections: the test inspects or changes sessions, so it gets its own connections, never pooled ones",
 ]
 
@@ -78,6 +79,8 @@ select = ["E", "F", "I", "B", "UP", "BLE", "ASYNC", "TID"]
 "src/nightshift/agent/ledger.py" = ["E501"]
 "src/nightshift/agent/planner.py" = ["E501"]
 "src/nightshift/chaos/results.py" = ["E501"]
+"src/nightshift/control/*.py" = ["E501"]  # module docstrings state rules in full sentences
+"src/nightshift/agent/kill.py" = ["E501"]
 "src/nightshift/cli.py" = ["E501"]
 "src/nightshift/intake/reader.py" = ["E501"]
 "tests/**" = ["BLE001", "E501", "F811"]  # long SQL strings and parametrized fixtures read better unwrapped

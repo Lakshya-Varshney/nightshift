@@ -30,9 +30,13 @@ def test_all_commands_in_the_brief_exist() -> None:
     assert wanted <= set(choices)
 
 
-def test_stubs_accept_the_arguments_their_real_versions_will_take() -> None:
-    assert main(["kill", "--reason", "demo"]) == EXIT_NOT_IMPLEMENTED
-    assert main(["unkill", "--reason", "demo"]) == EXIT_NOT_IMPLEMENTED
+def test_kill_and_unkill_take_their_arguments_and_kill_defaults_to_all_three_layers() -> None:
+    """Parse only: running either for real would stop the agent."""
+    parser = build_parser()
+    kill = parser.parse_args(["kill", "--reason", "demo", "--by", "me"])
+    assert kill.layers == "all" and kill.reason == "demo" and kill.by == "me"
+    unkill = parser.parse_args(["unkill", "--reason", "demo", "--no-restart"])
+    assert unkill.reason == "demo" and unkill.no_restart is True
 
 
 def test_up_check_llm_without_a_key_says_how_to_add_one(

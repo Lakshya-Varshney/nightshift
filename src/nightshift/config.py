@@ -160,6 +160,12 @@ class Settings:
         return cls._build(db, source)
 
     reasoning_effort: str = "low"
+    kill_ack_grace_seconds: float = 0.5
+    """How long a kill waits, after revoking login and before terminating sessions, for the agent to acknowledge."""
+    kill_drain_seconds: float = 3.0
+    """How long the agent lets cancelled work unwind before it exits the process."""
+    approval_ttl_seconds: int = 3600
+    """How long a tier 3 approval request stays open. Past it the request is expired: denied, never run."""
     """gpt-oss reasons before it answers; at low effort JSON mode no longer runs out of tokens (checked live)."""
 
     @property
@@ -209,6 +215,9 @@ class Settings:
             circuit_breaker_failures=int(source.get("NS_CIRCUIT_BREAKER_FAILURES", "3")),
             soak_seconds=float(source.get("NS_SOAK_SECONDS", "3")),
             reasoning_effort=source.get("NS_REASONING_EFFORT", "low"),
+            kill_ack_grace_seconds=float(source.get("NS_KILL_ACK_GRACE_SECONDS", "0.5")),
+            kill_drain_seconds=float(source.get("NS_KILL_DRAIN_SECONDS", "3")),
+            approval_ttl_seconds=int(source.get("NS_APPROVAL_TTL_SECONDS", "3600")),
             poll_seconds=float(source.get("NS_POLL_SECONDS", "2")),
             landing_dir=Path(source.get("NS_LANDING_DIR", "./landing")),
             notices_dir=Path(source.get("NS_NOTICES_DIR", "./notices")),

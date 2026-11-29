@@ -37,6 +37,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -239,3 +240,92 @@ def evaluate(step: PlanStep, state: PolicyState) -> Decision:
     if tier >= 3:
         return _deny([*raised, "R8"], "tier 3: an approval bound to the plan hash is required", tier=3)
     return Decision(allowed=True, tier=tier, rule_ids=list(PASSED), reason="")  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------- recording a decision so it can be replayed
+
+
+def _needles(step: PlanStep) -> set[str]:
+    """Every string a decision could look something up by: argument values, citations, the idempotency key."""
+    found: set[str] = {step.idempotency_key, *step.cites}
+
+    def walk(value: object) -> None:
+        if isinstance(value, str):
+            found.add(value)
+        elif isinstance(value, list | tuple):
+            for item in value:
+                walk(item)
+
+    for value in step.args.values():
+        walk(value)
+    return found
+
+
+def state_slice(step: PlanStep, state: PolicyState) -> dict[str, object]:
+    """The part of the state this step's decision can depend on, as JSON-safe data.
+
+    The gate is a pure function of (step, state), so recording this slice lets a replay run the SAME decision again from
+    the trace alone. A property test checks evaluate(step, rebuilt slice) == evaluate(step, full state)."""
+    need = _needles(step)
+    hypotheses = {k: v for k, v in state.hypotheses.items() if k in need}
+    evidence = {e for fact in hypotheses.values() for e in fact.evidence}
+    return {
+        "kill_switch": state.kill_switch,
+        "automation_on": state.automation_on,
+        "batches": {k: v for k, v in state.batches.items() if k in need},
+        "findings": {k: v for k, v in state.findings.items() if k in need},
+        "unmapped_columns": {k: sorted(v) for k, v in state.unmapped_columns.items() if k in need},
+        "receipt_aliases": [[b, c, a] for (b, c), a in state.receipt_aliases.items() if b in need or c in need],
+        "profile_matches": [list(m) for m in state.profile_matches if need & set(m)],
+        "open_incidents": sorted(i for i in state.open_incidents if i in need),
+        "used_keys": sorted(k for k in state.used_keys if k in need),
+        "today": state.today.isoformat(),
+        "provisional_days": state.provisional_days,
+        "plan_source": state.plan_source,
+        "hypotheses": {k: [v.status, v.confidence, list(v.evidence)] for k, v in hypotheses.items()},
+        "tool_events": sorted(e for e in state.tool_events if e in evidence),
+        "batch_rows": {k: v for k, v in state.batch_rows.items() if k in need},
+        "rows_affected": {k: v for k, v in state.rows_affected.items() if k in need},
+        "soak_passed": sorted(b for b in state.soak_passed if b in need),
+        "feeds_critical": state.feeds_critical,
+        "incident_steps": state.incident_steps,
+        "incident_seconds": state.incident_seconds,
+        "actions_today": state.actions_today,
+        "consecutive_failures": state.consecutive_failures,
+        "step_budget": state.step_budget,
+        "time_budget": state.time_budget,
+        "rate_cap": state.rate_cap,
+        "breaker_limit": state.breaker_limit,
+    }
+
+
+def state_from_slice(data: Mapping[str, Any]) -> PolicyState:
+    """Rebuild a PolicyState from a recorded slice (see state_slice)."""
+    return PolicyState(
+        kill_switch=bool(data["kill_switch"]),
+        automation_on=bool(data["automation_on"]),
+        batches=dict(data["batches"]),
+        findings=dict(data["findings"]),
+        unmapped_columns={k: frozenset(v) for k, v in data["unmapped_columns"].items()},
+        receipt_aliases={(b, c): a for b, c, a in data["receipt_aliases"]},
+        profile_matches=frozenset(tuple(m) for m in data["profile_matches"]),
+        open_incidents=frozenset(data["open_incidents"]),
+        used_keys=frozenset(data["used_keys"]),
+        today=date.fromisoformat(data["today"]),
+        provisional_days=int(data["provisional_days"]),
+        plan_source=str(data["plan_source"]),
+        hypotheses={k: HypothesisFact(v[0], float(v[1]), tuple(v[2])) for k, v in data["hypotheses"].items()},
+        tool_events=frozenset(data["tool_events"]),
+        batch_rows={k: int(v) for k, v in data["batch_rows"].items()},
+        rows_affected={k: int(v) for k, v in data["rows_affected"].items()},
+        soak_passed=frozenset(data["soak_passed"]),
+        feeds_critical=bool(data["feeds_critical"]),
+        incident_steps=int(data["incident_steps"]),
+        incident_seconds=float(data["incident_seconds"]),
+        actions_today=int(data["actions_today"]),
+        consecutive_failures=int(data["consecutive_failures"]),
+        step_budget=int(data["step_budget"]),
+        time_budget=int(data["time_budget"]),
+        rate_cap=int(data["rate_cap"]),
+        breaker_limit=int(data["breaker_limit"]),
+    )

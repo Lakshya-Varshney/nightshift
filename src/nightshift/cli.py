@@ -26,8 +26,6 @@ HEARTBEAT_MAX_AGE_SECONDS = 30.0
 
 # command -> (help text, what will provide it)
 STUBS: dict[str, tuple[str, str]] = {
-    "kill": ("stop everything: flag, cancel in-flight work, revoke the agent's login", "the kill switch"),
-    "unkill": ("resume after a kill (needs --reason)", "the kill switch"),
     "traps": ("run the Trap Pack and score it by what changed", "the Trap Pack runner"),
     "scoreboard": ("show scenario results", "the scoreboard"),
     "report": ("write an incident report from a trace", "the incident report"),
@@ -266,12 +264,19 @@ def cmd_run(args: argparse.Namespace) -> int:
     else:
         settings = Settings.for_host("agent")
 
+    from nightshift.agent.kill import EXIT_KILLED, AgentKilled, KillHooks, supervise
+
     async def main() -> None:
         stop = asyncio.Event()
-        await run_agent(settings, stop, once=args.once, arrivals=not args.no_arrivals)
+        hooks = KillHooks()
+        work = run_agent(settings, stop, once=args.once, arrivals=not args.no_arrivals, hooks=hooks)
+        await supervise(settings, work, hooks, soft_stop=stop)
 
     try:
         asyncio.run(main())
+    except AgentKilled as error:
+        print(f"agent: {error}", file=sys.stderr)
+        return EXIT_KILLED
     except KeyboardInterrupt:
         print("agent: stopped")
     except psycopg.OperationalError as error:
@@ -368,6 +373,70 @@ def cmd_breaker(args: argparse.Namespace) -> int:
     return 0
 
 
+def _operator() -> str:
+    import getpass
+
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):
+        return "operator"
+
+
+def cmd_kill(args: argparse.Namespace) -> int:
+    """Stop everything: all three layers unless --layers says otherwise."""
+    from nightshift.control import killswitch
+
+    if os.environ.get("NS_DB_USER"):
+        print(
+            "nightshift kill runs on the host as the control role (or press the dashboard's kill button).",
+            file=sys.stderr,
+        )
+        return 2
+    layers = tuple(x for x in args.layers.split(",") if x) if args.layers != "all" else killswitch.ALL_LAYERS
+    try:
+        report = killswitch.kill(
+            Settings.for_host("control"), reason=args.reason or "kill from the command line", by=args.by or _operator(),
+            layers=layers,
+        )  # fmt: skip
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database as the control role: {str(error).strip()}", file=sys.stderr)
+        return 2
+    steps = ", ".join(f"{name} +{seconds:.2f}s" for name, seconds in report.phases)
+    print(f"KILL  layers {','.join(report.layers)}: {steps}")
+    if "revoke" in report.layers:
+        print(
+            f"      {report.terminated} session(s) terminated in {report.sweeps} sweep(s); {report.sessions_left} left"
+        )
+    return 0 if report.ok else 1
+
+
+def cmd_unkill(args: argparse.Namespace) -> int:
+    """Resume after a kill. Needs --reason, is traced, and restarts the agent process."""
+    from nightshift.control import killswitch
+
+    if os.environ.get("NS_DB_USER"):
+        print("nightshift unkill runs on the host as the control role.", file=sys.stderr)
+        return 2
+    try:
+        signal = killswitch.unkill(Settings.for_host("control"), reason=args.reason or "", by=args.by or _operator())
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database as the control role: {str(error).strip()}", file=sys.stderr)
+        return 2
+    print(f"UNKILL  signal {signal.id}: the agent role may log in again")
+    if args.no_restart:
+        print("        not restarting the agent (--no-restart): start it yourself")
+        return 0
+    restarted, advice = killswitch.restart_agent()
+    print(f"        {advice}")
+    return 0
+
+
 def cmd_agent(_args: argparse.Namespace) -> int:
     from nightshift.agent.runtime import main as agent_main
 
@@ -436,6 +505,20 @@ def build_parser() -> argparse.ArgumentParser:
     breaker.add_argument("action", choices=["status", "reset"])
     breaker.add_argument("--reason", help="why a person is letting the automation repair again")
     breaker.set_defaults(func=cmd_breaker)
+
+    kill_parser = sub.add_parser("kill", help="stop everything: flag, cancel in-flight work, revoke the agent's login")
+    kill_parser.add_argument("--reason", help="why (recorded in the trace and on the dashboard)")
+    kill_parser.add_argument("--by", help="who is pressing it (default: the operating system user)")
+    kill_parser.add_argument(
+        "--layers", default="all", help="all (default) or a comma list of soft,hard,revoke; the default runs all three"
+    )
+    kill_parser.set_defaults(func=cmd_kill)
+
+    unkill_parser = sub.add_parser("unkill", help="resume after a kill (needs --reason; traced; restarts the agent)")
+    unkill_parser.add_argument("--reason", help="why it is safe to run again (required)")
+    unkill_parser.add_argument("--by", help="who is deciding (default: the operating system user)")
+    unkill_parser.add_argument("--no-restart", action="store_true", help="do not try to restart the agent container")
+    unkill_parser.set_defaults(func=cmd_unkill)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(
