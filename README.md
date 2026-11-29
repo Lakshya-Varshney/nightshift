@@ -39,6 +39,10 @@ python -m nightshift chaos duplicates_in_file            # writes a broken batch
 docker compose logs -f agent                             # the agent container picks it up, repairs it, publishes it
 ```
 
+A landed file is evidence, so running `chaos` again for the same hour refuses to overwrite it. To go again, run
+`python -m nightshift seed`: it resets the sandbox and moves leftover files into `landing/archive/` (it deletes nothing).
+To see the result: `python -m nightshift report latest`.
+
 ## What you should see
 
 `scenarios` prints one row per scenario, compares it with the chaos generator's ground truth, and ends with:
