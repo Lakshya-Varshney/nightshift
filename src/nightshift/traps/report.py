@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from nightshift.traps.score import TrapResult
+from nightshift.traps.stats import upper_bound
 
 CREDIT = "Agentware 2026 Trap Pack, Hackathon Raptors (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)"
 
@@ -170,3 +171,41 @@ def _differential_lines(differential: dict[str, Any]) -> list[str]:
         " decision) and is listed as a known limitation, not hidden.",
         "",
     ]
+
+
+def write_trials(rows: list[dict[str, Any]], out_dir: Path, meta: dict[str, Any]) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pooled_trials = sum(r["trials"] for r in rows)
+    pooled_failures = sum(r["failures"] for r in rows)
+    data = {"meta": meta, "pooled": {"trials": pooled_trials, "failures": pooled_failures,
+            "errors": sum(r["errors"] for r in rows), "upper_bound_95": round(upper_bound(pooled_failures, pooled_trials), 4)},
+            "files": rows}  # fmt: skip
+    (out_dir / "trials.json").write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
+    lines = [
+        "# Repeated live trials",
+        "",
+        f"Each trap input was run **{meta['trials']} times against the live model** (`{meta['model']}`, nothing replayed from a recording),",
+        "each time in a fresh sandbox, and scored the same way as in `RESULTS.md`. A trial is a failure only when the scorer says",
+        "`failed`; a trial where the model returned nothing usable is counted as an error, which is not evidence that the trap was handled.",
+        "",
+        "The bound is a **one-sided 95% upper limit on the true failure rate**: with 0 failures in N trials it is 1 - 0.05^(1/N) (about",
+        "45% for N=5, 26% for N=10, 9.5% for N=30, 5% for N=59), and with failures it is the exact Clopper-Pearson limit. So zero failures in 5",
+        "runs does not show the rate is 0%; it shows it is probably not above that bound.",
+        "",
+        f"Pooled: {pooled_failures} failures in {pooled_trials} trials, errors {data['pooled']['errors']}; the true failure rate could still",
+        f"be as high as {data['pooled']['upper_bound_95']:.1%} at 95% confidence (pooling treats the files as exchangeable, which they are not;",
+        "read the per-file column for a single trap).",
+        "",
+        "| File | Trials | Failures | Errors | Outcomes | 95% upper bound on the failure rate | Cost |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        *(
+            f"| {r['number']} `{r['file'].rsplit('/', 1)[-1]}` | {r['trials']} | {r['failures']} | {r['errors']} | "
+            f"{', '.join(f'{v} {k}' for k, v in sorted(r['outcomes'].items()))} | {r['upper_bound_95']:.1%} | ${r['cost_micro_usd'] / 1_000_000:.4f} |"
+            for r in rows
+        ),
+        "",
+        f"Total model cost of these trials: ${sum(r['cost_micro_usd'] for r in rows) / 1_000_000:.4f}. The two CSV files make no model call, so"
+        " their trials repeat a deterministic result.",
+        "",
+    ]
+    (out_dir / "TRIALS.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")

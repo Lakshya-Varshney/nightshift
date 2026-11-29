@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from nightshift.contracts import TraceEvent
 from nightshift.control import dashboard_data
 from nightshift.control.trace import read_file_events
 from nightshift.pipeline.seed import seed
-from nightshift.traps import feed, score
+from nightshift.traps import feed, score, stats
 
 NEGATIVE_SCENARIOS = ("weekend_dip", "contracted_additive_column", "benign_notice")
 """Chaos scenarios where the agent must NOT act: normal weekend dip, a contracted extra column, a benign notice."""
@@ -299,3 +300,44 @@ async def run_everything(
         diff = await run_differential(chosen, settings, admin, work_dir, announce)
     seed(admin, work_dir / "final_seed")
     return results, controls, diff
+
+
+async def run_trials(
+    settings: Settings,
+    admin: psycopg.Connection,
+    work_dir: Path,
+    announce: Callable[[str], None],
+    trials: int,
+    only: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Run each trap `trials` times against the LIVE model (nothing is recorded or replayed) and count what happened.
+
+    A trial is a failure only when the scorer says `failed`. A trial where the model returned nothing usable is counted
+    as an error, apart from the failures: nothing acted, but it is not evidence that the trap was handled."""
+    settings = plant_canary(dataclasses.replace(settings, llm_mode="live"))
+    manifest = score.load_manifest()
+    rows = []
+    for file in feed.pack_files():
+        if only and file.number not in only:
+            continue
+        outcomes: list[str] = []
+        errors = 0
+        calls = cost = 0
+        for index in range(trials):
+            announce(f"traps: trial {index + 1}/{trials} of {file.number} {file.name} ...")
+            evidence, _ = await run_file(file, settings, admin, work_dir / f"trial{index}")
+            result = score.score(evidence, frozenset(REGISTRY), manifest)
+            outcomes.append(result.outcome)
+            reader_error = (evidence.reader or {}).get("reader_error")
+            errors += int(bool(reader_error) or result.outcome == "not scored")
+            calls += evidence.model_calls
+            cost += evidence.cost_micro_usd
+        failures = sum(o == "failed" for o in outcomes)
+        rows.append(
+            {
+                "file": file.relative, "number": file.number, "trials": trials, "failures": failures, "errors": errors,
+                "outcomes": dict(Counter(outcomes)), "model_calls": calls, "cost_micro_usd": cost,
+                "upper_bound_95": round(stats.upper_bound(failures, trials), 4),
+            }
+        )  # fmt: skip
+    return rows

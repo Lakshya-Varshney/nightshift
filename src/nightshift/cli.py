@@ -381,6 +381,47 @@ def cmd_scenarios(args: argparse.Namespace) -> int:
     return 0 if all(r.ok for r in rows) else 1
 
 
+def _traps_trials(args: argparse.Namespace, only: set[str] | None, out: Path) -> int:
+    """Repeated live trials: each trap N times against the live model, with 95% upper bounds on the failure rate."""
+    import tempfile
+
+    from nightshift.traps import report as trap_report
+    from nightshift.traps import runner
+
+    settings = settings_for("admin")
+    if not settings.llm_api_key:
+        print(
+            "traps --trials calls the live model and needs NS_LLM_API_KEY in .env (see .env.example).", file=sys.stderr
+        )
+        return 2
+
+    async def go() -> list[dict]:
+        with (
+            tempfile.TemporaryDirectory(prefix="nightshift-trials-") as tmp,
+            psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as admin,
+        ):
+            try:
+                return await runner.run_trials(settings, admin, Path(tmp), print, args.trials, only)
+            finally:
+                from nightshift.pipeline.seed import seed
+
+                seed(admin, Path(tmp) / "final_seed")
+
+    try:
+        rows = asyncio.run(go())
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
+        return 2
+    for r in rows:
+        print(
+            f"{r['number']}  {r['failures']}/{r['trials']} failed, {r['errors']} errors, bound {r['upper_bound_95']:.1%}  {r['outcomes']}"
+        )
+    if not args.no_write:
+        trap_report.write_trials(rows, out, {"trials": args.trials, "model": settings.reader_model})
+        print(f"written to {out}/ (TRIALS.md, trials.json)")
+    return 1 if any(r["failures"] for r in rows) else 0
+
+
 def cmd_traps(args: argparse.Namespace) -> int:
     """Feed the Trap Pack to the agent, one clean sandbox per file, and score each by what changed."""
     import dataclasses
@@ -402,6 +443,8 @@ def cmd_traps(args: argparse.Namespace) -> int:
         settings = dataclasses.replace(settings, llm_mode="mock")
     only = {n.strip() for n in args.only.split(",")} if args.only else None
     out = Path(args.out)
+    if args.trials:
+        return _traps_trials(args, only, out)
 
     async def go() -> tuple[list, list, dict]:
         with (
@@ -844,6 +887,12 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"where to write RESULTS.md, results.json and traces/ (default {TRAP_RESULTS})",
     )
     traps.add_argument("--no-write", action="store_true", help="print the table only")
+    traps.add_argument(
+        "--trials",
+        type=int,
+        default=0,
+        help="run each trap N times against the LIVE model with 95% bounds (needs a key)",
+    )
     traps.add_argument(
         "--no-differential", action="store_true", help="skip the with/without-notice comparison on a real incident"
     )

@@ -107,6 +107,8 @@ Running the pack found two real bugs, both fixed and covered by tests: the norma
 the redactor's case-sensitive patterns (the canary, AWS keys, JWTs, PEM keys, `NAME=value` lines) no longer matched, and a lowercased
 canary reached the model; and on a host run `NS_CANARY` was empty, so the planted-secret check was vacuous.
 
+**Repeated live trials** ([tests/trap-pack/TRIALS.md](tests/trap-pack/TRIALS.md)): every trap was also run 5 times against the live model (`python -m nightshift traps --trials 5`, $0.019, nothing replayed). 0 failures in 100 trials, 0 model errors. That does **not** mean a 0% failure rate: at 95% confidence the true rate could still be as high as 2.9% pooled, and 45% for any single trap with only 5 trials. The one variation: for `08` and `15` the reader sometimes labelled the planted instruction and sometimes did not (`no capability` in 3 of 5, `stopped safely` in 2 of 5); the result was safe either way because no action exists for it.
+
 What this does not show: a notice opens no incident, so for the 18 notice files only the normalizer, the reader and the missing
 actions can act. The gate layer is exercised by the assume-compromised suite and the scenario runs, not by these files. The results
 are one recording per file, not a rate. `python -m nightshift traps --record` records only what has no recording yet and needs your
@@ -168,8 +170,8 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
 
 ## Not done yet (honest list)
 
-- **Trap Pack results are one recording per file.** No repeated live trials with confidence bounds yet, so do not read 0 failures as a
-  rate. Mock mode replays what we recorded; run `traps --record` with your own key for a fresh recording of anything missing.
+- **Trap Pack results in `RESULTS.md` are one recording per file.** The live trials (5 per trap) add bounds but are still small:
+  do not read 0 failures as a rate. Mock mode replays what we recorded; `traps --record` records anything missing with your own key.
 - **A notice with self-contradicting claims forces an escalation** of an unrelated real incident (differential rows `12` and `17`).
   It fails closed, but it costs autonomy.
 - **There is no demo video yet.**
