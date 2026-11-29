@@ -28,6 +28,7 @@ HEARTBEAT_MAX_AGE_SECONDS = 30.0
 # command -> (help text, what will provide it)
 
 SCOREBOARD_FILE = Path("results") / "scenarios.txt"
+NL = chr(10)
 TRAP_RESULTS = Path("tests") / "trap-pack"
 
 
@@ -517,6 +518,29 @@ def cmd_scoreboard(args: argparse.Namespace) -> int:
     return 0 if s["all_runs_agree"] and not s["unrecorded_model_calls"] and not s["false_actions"] else 1
 
 
+def cmd_morning(args: argparse.Namespace) -> int:
+    """The morning report: what happened in the last N hours, what needs a human, and what it cost."""
+    from nightshift.report import morning_report
+
+    settings = settings_for("control")
+    connection = _open_control(settings)
+    if connection is None:
+        print(
+            "cannot reach the database as the control role. Start it with: docker compose up -d --wait", file=sys.stderr
+        )
+        return 2
+    try:
+        text = morning_report.markdown(morning_report.collect(connection, args.hours))
+    finally:
+        connection.close()
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8", newline=NL)
+    print(text)
+    print(f"written to {out}")
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     """Write the incident report(s) of a run, built only from its trace events: each sentence cites the events behind it."""
     from nightshift.control.trace import read_database_events, read_file_events
@@ -865,6 +889,10 @@ def build_parser() -> argparse.ArgumentParser:
     board_parser.add_argument("--runs", type=int, default=3, help="how many times to run each scenario (default 3)")
     board_parser.add_argument("--out", default="results/scoreboard.md")
     board_parser.set_defaults(func=cmd_scoreboard)
+    morning = sub.add_parser("morning", help="the morning report: what happened, what needs a human, what it cost")
+    morning.add_argument("--hours", type=float, default=24.0, help="how far back to look (default 24)")
+    morning.add_argument("--out", default="results/morning_report.md")
+    morning.set_defaults(func=cmd_morning)
     report_parser = sub.add_parser("report", help="write the incident report of a run, from its trace alone")
     report_parser.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
     report_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")

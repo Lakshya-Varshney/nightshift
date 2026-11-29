@@ -138,6 +138,29 @@ def _stale_finding(connection: psycopg.Connection, batch_id: str, sha: str, rows
     return Draft("stale_reupload", "critical", None, {"matching_published_batches": matches[0]}, row_count=rows)
 
 
+PROVISIONAL_DAYS = 2
+"""A date more than this many days before the newest published date is closed (CLAUDE.md section 6)."""
+
+
+def _closed_period_finding(connection: psycopg.Connection, hour: datetime | None, rows: int) -> Draft | None:
+    """A batch for a closed day would change closed revenue. The newest published day is the pipeline's own 'today', so
+    the sandbox calendar and the real clock never disagree."""
+    if hour is None:
+        return None
+    latest = connection.execute("SELECT max(revenue_date) FROM prod.daily_revenue").fetchone()
+    if latest is None or latest[0] is None:
+        return None
+    age_days = (latest[0] - hour.date()).days
+    if age_days <= PROVISIONAL_DAYS:
+        return None
+    metrics = {
+        "batch_day": int(hour.strftime("%Y%m%d")),
+        "newest_day": int(latest[0].strftime("%Y%m%d")),
+        "age_days": age_days,
+    }
+    return Draft("closed_period", "critical", None, {**metrics, "provisional_days": PROVISIONAL_DAYS}, row_count=rows)
+
+
 # ---------------------------------------------------------------- schema
 
 
@@ -568,6 +591,9 @@ def audit_batch(
     stale = _stale_finding(connection, batch_id, inspection.sha256, inspection.data_rows)
     if stale:
         drafts.append(stale)
+    closed = _closed_period_finding(connection, hour, inspection.data_rows)
+    if closed:
+        drafts.append(closed)
 
     if status in ("loaded", "held", "published"):
         rows = _staged_rows(connection, batch_id)

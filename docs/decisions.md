@@ -255,3 +255,17 @@ One entry per significant change, newest last. Format from `CLAUDE.md` section 1
   rolling those steps back (they touch only the derived staging copy). A crash before any step starts the incident again as a new one.
   The database must be recreated for the two new columns (`docker compose down -v`).
 
+## D-028: Closed periods, the correlator and the morning report (2026-11-29)
+
+- **Closed period:** the auditor raises `closed_period` when a batch's day is more than `PROVISIONAL_DAYS` (2) before the newest day in
+  `prod.daily_revenue`. The fast path answers it with the default response (hold, escalate, reason stated) whatever else is wrong with
+  the batch, so no model is involved. The anchor is the newest published day, not the wall clock: the sandbox calendar runs ahead of
+  the real one, and after a few days every scenario would look old against the real date.
+- **Side effect, stated:** a hand-run sequence that publishes a later day and then injects one more than two days earlier will be held.
+  Two existing tests landed scenarios in non-arrival order; they now sort by hour. The scenario table is unchanged.
+- **Correlator:** at `open_incident`, other incidents opened in the last 24 hours whose batches share a failing check are traced as
+  `correlate` and reported. It links, it does not merge: each batch is still held or repaired on its own.
+- **Morning report:** `nightshift morning`, from `control.trace`, `control.approvals` and the breaker count. Only sentences from the
+  fixed reasons table are printed as reasons.
+- **Already built, so not rebuilt:** the escalator with a sandbox outbox (`escalate`, `request_redelivery`) and rate caps (R6).
+

@@ -29,6 +29,7 @@ CHECKS: dict[str, str] = {
     "file_unbalanced_quote": "A quote is opened and never closed.",
     "file_unrecognized": "The file name matches no catalogued batch pattern.",
     "stale_reupload": "The file's SHA-256 equals a batch that was already published under another name.",
+    "closed_period": "The batch is for a day past the provisional window: publishing it would change closed revenue.",
     # schema
     "schema_contracted_rename": "A column arrives under an alias the upstream team agreed in advance.",
     "schema_missing_column": "A required catalog column is absent from the file.",

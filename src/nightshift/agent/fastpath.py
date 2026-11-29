@@ -122,6 +122,9 @@ SIGNATURES = {
 def propose(connection: psycopg.Connection, batch_id: str, incident_id: str, findings: list[Finding]) -> Plan | None:
     """A fast-path plan if the findings are exactly one known signature and its facts check out, else None."""
     checks = {finding.check for finding in findings}
+    if "closed_period" in checks:
+        # a batch for a closed day: whatever else is wrong with it, it is held and a human decides (D-028)
+        return default_response(incident_id, batch_id, hold=True, reason="closed_period")
     if len(findings) != 1 or len(checks) != 1:
         return None
     (check,) = checks
@@ -146,6 +149,7 @@ REASONS = {
     "publish_failed": "the publish did not complete; a human must decide",
     "published_mismatch": "the published rows did not add up; a human must decide",
     "no_arrival": "no file arrived by the learned deadline; a human must decide",
+    "closed_period": "the batch is for a closed day (past the provisional window); changing it is a human decision",
 }
 
 

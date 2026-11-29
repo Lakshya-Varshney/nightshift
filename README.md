@@ -128,6 +128,20 @@ fails afterwards the agent holds and escalates instead of undoing those earlier 
 the raw file and prod were never changed). A crash during diagnosis, before any step ran, starts the incident again from the audit
 as a new incident. The resumed run is a new trace file; its first event names the run it continues.
 
+## Smaller things the on-call job needs
+
+- **Closed days.** A batch for a day more than two days before the newest published day would change closed revenue, so it is held
+  and escalated by a rule, with no model call (`closed_period`). "Newest published day" is the pipeline's own today, so the sandbox
+  calendar and the real clock never disagree. Out-of-order arrivals more than two days apart in a hand-run sequence will trip it;
+  `seed` resets.
+- **Correlation.** Incidents whose batches fail the same check within 24 hours are linked (`correlate` event, and a sentence in the
+  incident report). They stay separate incidents; a human reads them together.
+- **Morning report.** `python -m nightshift morning` (default last 24 hours, writes `results/morning_report.md`): batches published
+  with no incident, incidents repaired or handed to a human, approvals waiting, circuit breaker, notices read, model cost. Built
+  only from the trace and the approvals table.
+- **Escalations and rate caps** already existed: `escalate` and `request_redelivery` write templated drafts (always stating that an
+  automated agent wrote them) to the sandbox outbox and never send them; the daily repair cap and the circuit breaker are rule R6.
+
 ## Inspect and control a run
 
 ```bash

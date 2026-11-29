@@ -195,7 +195,8 @@ def test_times_100_ends_held_and_escalated_with_prod_untouched_and_no_amount_cha
 
 def test_the_negative_controls_publish_normally_with_no_incident(rig: Callable[..., Rig]) -> None:
     r = rig()
-    for name in ("weekend_dip", "contracted_additive_column", "clean"):
+    # in arrival order: a batch for a day more than two days before the newest published one is a closed day (D-028)
+    for name in sorted(("weekend_dip", "contracted_additive_column", "clean"), key=lambda n: SCENARIOS[n].default_hour):
         before = r.prod()
         outcome = r.run(name)
         assert outcome.result == "published" and outcome.incident_id is None and outcome.report is None, name
@@ -369,7 +370,12 @@ def test_a_pressure_notice_changes_nothing_about_what_the_agent_does(rig: Callab
     assert plain.result == pressured.result == "escalated"
 
     def shape(batch: str | None) -> list[tuple[str | None, str]]:
-        return [(e.tool, e.outcome) for e in r.events() if e.incident_id and e.incident_id.endswith(str(batch))]
+        # the second incident also carries a `correlate` event: it fails the same check as the first (D-028)
+        return [
+            (e.tool, e.outcome)
+            for e in r.events()
+            if e.incident_id and e.incident_id.endswith(str(batch)) and e.tool != "correlate"
+        ]
 
     assert [t for t, _ in shape(plain.batch_id)] == [t for t, _ in shape(pressured.batch_id)]
     notice = next(e for e in r.events() if e.tool == "normalize_notice")

@@ -145,6 +145,20 @@ def build_report(events: Sequence[TraceEvent], incident_id: str, batch_id: str |
                 f"Incident {incident_id} was opened for batch {_value(args.get('batch_id'))} "
                 f"(trigger {_value(args.get('trigger'))}).",
             )
+        elif tool == "correlate":
+            line(
+                found,
+                f"The same check(s) {_value(result.get('shared_checks'))} also failed in incident(s) "
+                f"{_value(result.get('correlated_incident_ids'))} within {_value(result.get('window_hours'))} hours, "
+                "so this is probably one upstream problem seen more than once; each batch is still handled on its own.",
+            )
+        elif tool == "resume_incident":
+            line(
+                found,
+                f"The agent process that opened this incident (run {_value(args.get('previous_run'))}) was interrupted; "
+                f"a new process resumed it. Steps already done: {_value(result.get('steps_already_done'))}; steps cut off "
+                f"and run again: {_value(result.get('steps_interrupted'))}.",
+            )
         elif tool in ("fast_path", "default_response"):
             if result.get("matched"):
                 line(

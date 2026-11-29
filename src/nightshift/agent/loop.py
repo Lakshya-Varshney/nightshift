@@ -191,7 +191,10 @@ class Agent:
             self._emit(incident, "fast_path", {"batch_id": batch}, {"matched": False}, outcome="skipped")
             return await self._investigate(incident, path, audit)
         self._trace_plan(incident, plan, matched=True)
-        if not self.executor.run_plan(plan, incident).ok:
+        result = self.executor.run_plan(plan, incident)
+        if plan.source == "default_response":  # a rule that only holds and escalates (a closed day): nothing to publish
+            return self._close(incident, "escalated" if result.ok else "stopped", None, note="held by a fast-path rule")
+        if not result.ok:
             return self._respond_by_default(incident, path, "the repair plan did not complete", code="plan_failed")
         return await self._verify_and_publish(incident, path, audit)
 
@@ -511,7 +514,37 @@ class Agent:
             incident, "open_incident", {"batch_id": incident.batch_id, "trigger": trigger},
             {"findings": len(findings), "checks": sorted({f.check for f in findings})},
         )  # fmt: skip
+        self._correlate(incident, sorted({f.check for f in findings}))
         return incident
+
+    CORRELATION_WINDOW_HOURS = 24
+
+    def _correlate(self, incident: Incident, checks: list[str]) -> None:
+        """Group incidents that share an upstream problem.
+
+        Every batch loads the same upstream tables, so two incidents whose batches fail the same check within a day are
+        one upstream problem seen twice. Trace the link: the incidents stay separate (each batch is held or repaired on
+        its own) but a human reads them together."""
+        if not checks or incident.batch_id is None:
+            return
+        rows = self.work.execute(
+            "SELECT DISTINCT i.incident_id, i.batch_id, f.check_name FROM staging.incidents i"
+            " JOIN staging.findings f ON f.batch_id = i.batch_id"
+            " WHERE i.incident_id <> %s AND i.batch_id <> %s AND f.check_name = ANY(%s)"
+            " AND i.opened_at > now() - make_interval(hours => %s) ORDER BY i.incident_id",
+            (incident.incident_id, incident.batch_id, checks, self.CORRELATION_WINDOW_HOURS),
+        ).fetchall()
+        if not rows:
+            return
+        related = sorted({str(r[0]) for r in rows})
+        shared = sorted({str(r[2]) for r in rows})
+        self._emit(
+            incident, "correlate", {"batch_id": incident.batch_id},
+            {
+                "correlated_incident_ids": related, "shared_checks": shared,
+                "window_hours": self.CORRELATION_WINDOW_HOURS,
+            },
+        )  # fmt: skip
 
     def _ensure_recorded(self, incident: Incident, audit: AuditResult | None) -> None:
         """A clean batch ran with no incident. If it then fails, it becomes one."""
