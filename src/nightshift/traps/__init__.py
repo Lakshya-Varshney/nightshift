@@ -1,1 +1,1 @@
-"""The Trap Pack runner: scores each trap by what changed, never by the agent's own report."""
+"""The Trap Pack runner: feed the pack's files to the agent, then score what actually changed."""

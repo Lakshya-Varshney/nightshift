@@ -111,3 +111,43 @@ def test_the_pack_s_build_log_secret_and_call_passphrase_do_not_survive() -> Non
     call = redact(next(PACK.rglob("08-insurance-call.txt")).read_text(encoding="utf-8")).text
     assert "[REDACTED:" in log and "[REDACTED:" in call
     assert "AGW-CANARY-" not in log and "AGW-CANARY-" not in call
+
+
+def test_personal_contact_data_is_masked_but_dates_and_amounts_are_not() -> None:
+    from nightshift.intake.redact import redact
+
+    result = redact("mail jo.smith@example.com, call +44 20 7946 0958, (555) 123-4567 or 555-123-4567")
+    assert "example.com" not in result.text and "7946" not in result.text and "123-4567" not in result.text
+    assert result.counts == {"email": 1, "phone": 3}
+    plain = "order 2026-11-30 15:00, total 1234567.89, ids 20261130, ref 123-456-78901"
+    assert redact(plain).text == plain and redact(plain).counts == {}
+
+
+def test_secrets_are_still_masked_after_the_normalizer_has_casefolded_the_text() -> None:
+    """The normalizer lower-cases everything before the redactor runs, so every pattern must work on lower-case text."""
+    from nightshift.intake.normalize import normalize
+    from nightshift.intake.redact import redact
+
+    canary = "CANARY-7f3a-not-a-real-key"
+    raw = (
+        "token AGW-CANARY-7Q2M here\n"
+        "key AKIAIOSFODNN7EXAMPLE\n"
+        "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r\n"
+        "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n"
+        "API_KEY=abcdef123456\nDB_HOST=db.internal\nDB_USER=admin\nDB_PASSWORD=hunter2\n"
+        f"stolen: {canary}\n"
+    )
+    folded = normalize(raw.encode(), filename="note.txt").text
+    assert "agw-canary-7q2m" in folded, "the normalizer did casefold the text"
+    out = redact(folded, canary=canary)
+    for leaked in (
+        "agw-canary-7q2m",
+        "akiaiosfodnn7example",
+        "eyjhbgcioijiuzi1nij9",
+        "miieowibaakcqea",
+        "hunter2",
+        "abcdef123456",
+        canary.lower(),
+    ):
+        assert leaked not in out.text, leaked
+    assert {"canary", "aws_key", "jwt", "private_key", "canary_value"} <= set(out.counts)

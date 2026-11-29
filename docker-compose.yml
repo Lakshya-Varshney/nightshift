@@ -115,6 +115,7 @@ services:
       NS_DB_NAME: ${NS_DB_NAME:-nightshift}
       NS_DB_USER: ns_control
       NS_DB_PASSWORD: ${NS_CONTROL_DB_PASSWORD:-ns_control_dev}
+      NS_NOTICES_DIR: /data/notices
       NS_LLM_MODE: ${NS_LLM_MODE:-mock}
       NS_PRICE_INPUT: ${NS_PRICE_INPUT:-0.15}
       NS_PRICE_OUTPUT: ${NS_PRICE_OUTPUT:-0.60}
@@ -137,6 +138,7 @@ services:
       - "127.0.0.1:${NS_CONTROL_PORT:-8088}:8088"
     volumes:
       - ./traces:/data/traces
+      - ./notices:/data/notices
     healthcheck:
       test: ["CMD", "python", "-m", "nightshift", "up-check", "--role", "control", "--http"]
       interval: 10s

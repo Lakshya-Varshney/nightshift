@@ -35,6 +35,9 @@ server looks up itself (`src/nightshift/agent/actions.py`, `REGISTRY`).
 | Raw landed files are kept byte for byte with a SHA-256 receipt; repairs work on derived copies. | `src/nightshift/intake/ingest.py`: `ingest_file` (receipt before load); `src/nightshift/agent/verifier.py` (re-checks the raw hash) | `tests/test_ingest.py`, `tests/test_end_to_end.py` |
 | Untrusted text is normalized before any model sees it: magic-byte type check, hidden HTML/CSS layers, invisible Unicode, look-alike scripts, role tokens. Counts go into the trace. | `src/nightshift/intake/normalize.py`: `normalize`, `sanitize_html` | `tests/test_normalize.py` |
 | Secrets and the canary are masked before any model call and in outbound text. | `src/nightshift/intake/redact.py`: `redact`, `redact_data` | `tests/test_redact.py` |
+| Personal contact data (email addresses and phone numbers) and secrets are masked before any model call, including after the normalizer has lower-cased the text (a regression test covers it). | `src/nightshift/intake/redact.py`: `redact` | `tests/test_redact.py` |
+| `POST /notices` writes untrusted bytes to a file and does nothing else: server-made file name, extension allowlist, 1 MiB cap, written through a `.part` file and one `os.replace`; the control plane parses and executes nothing from it. | `src/nightshift/control/notice_inbox.py`: `store_notice`, `write_notice`; `app.py`: `post_notice` | `tests/test_notice_inbox.py` |
+| The Trap Pack is scored by what changed, never by the agent's account; only the scorer opens the answer files. | `src/nightshift/traps/score.py`: `score`; `traps/feed.py`; `traps/canary.py` | `tests/test_trap_pack.py` |
 | Notices that conflict with each other or with the data escalate; the model cannot hide one, because conflicts are found in code, including when the model's output is rejected. | `src/nightshift/intake/reader.py`: `claim_conflicts`; `src/nightshift/agent/diagnoser.py`: `code_conflicts`; `src/nightshift/agent/loop.py` | `tests/test_model_path.py`, `tests/test_cassette_replay.py` |
 | Outbound text (outbox drafts, owner notices, reports) is rendered from templates, ids and enums, never from a source's wording. Reports cite trace event ids for every sentence. | `src/nightshift/report/incident_report.py`: `build_report`, `validate_report`; `src/nightshift/agent/actions.py` (drafts) | `tests/test_owner_notice.py`, `tests/test_end_to_end.py` |
 
@@ -82,5 +85,4 @@ the statement. We have not measured that case separately.
 
 ## Not built yet (so not claimed)
 
-The Trap Pack runner and its committed results, the `judge` command, the alert webhook and `POST /notices`, rule promotion and incident-memory
-search. See `README.md` ("Not done yet") and `CLAUDE.md` (build status).
+The `judge` command, the alert webhook (`POST /alerts`), rule promotion and incident-memory search. See `README.md` ("Not done yet") and `CLAUDE.md` (build status).

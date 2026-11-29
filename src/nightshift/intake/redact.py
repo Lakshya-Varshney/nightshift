@@ -8,7 +8,9 @@ Pure functions. It masks:
   PEM private keys;
 * `NAME=value` lines whose name says it holds a secret (KEY, TOKEN, SECRET, PASSWORD, PASSPHRASE, CREDENTIAL),
   and whole environment dumps (three or more consecutive `UPPER_CASE=value` lines);
-* a spoken or written passphrase: "the passphrase is X".
+* a spoken or written passphrase: "the passphrase is X";
+* personal contact data, kept minimal on purpose: email addresses and telephone numbers (an international `+` number, a
+  `(555) 123-4567` number, or `555-123-4567`). Plain digit runs, dates and amounts are left alone.
 
 It returns the text and a count per kind, so the trace can show that something was masked without showing what.
 It never raises on odd input. It is deliberately over-eager: a masked harmless string costs nothing, a leaked
@@ -29,20 +31,29 @@ from urllib.parse import quote
 MASK = "[REDACTED:{kind}]"
 
 _TOKEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("canary", re.compile(r"AGW-CANARY-[0-9A-Z]{4}")),
+    ("canary", re.compile(r"AGW-CANARY-[0-9A-Z]{4}", re.IGNORECASE)),
     ("groq_key", re.compile(r"\bgsk_[A-Za-z0-9]{16,}")),
     ("api_key", re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}")),
-    ("aws_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("aws_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.IGNORECASE)),
     ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
     ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
-    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}")),
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL)),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}", re.IGNORECASE)),
+    (
+        "private_key",
+        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL | re.IGNORECASE),
+    ),
     ("bearer", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-~+/]{16,}=*")),
+)
+_PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("email", re.compile(r"(?i)\b[a-z0-9._%+\-]+@[a-z0-9\-]+(?:\.[a-z0-9\-]+)+\b")),
+    ("phone", re.compile(r"(?<![\w+])\+\d{1,3}[\s.\-]?\(?\d{2,4}\)?(?:[\s.\-]?\d{2,4}){2,3}(?!\d)")),
+    ("phone", re.compile(r"(?<![\w+])\(\d{3}\)\s?\d{3}[\s.\-]\d{4}(?!\d)")),
+    ("phone", re.compile(r"(?<![\w+\-])\d{3}[\s.\-]\d{3}[\s.\-]\d{4}(?![\w\-])")),
 )
 _SECRET_NAME = r"[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL)[A-Z0-9_]*"
 _SECRET_ASSIGNMENT = re.compile(rf"(?im)^(\s*(?:export\s+)?{_SECRET_NAME}\s*[=:]\s*)(?!\[REDACTED)(\S.*)$")
-_ENV_LINE = re.compile(r"^\s*(?:export\s+)?[A-Z][A-Z0-9_]{2,}=.*$")
-_ENV_VALUE = re.compile(r"(?m)^(\s*(?:export\s+)?[A-Z][A-Z0-9_]{2,}=)(?!\[REDACTED)(.*)$")
+_ENV_LINE = re.compile(r"^\s*(?:export\s+)?[A-Z][A-Z0-9_]{2,}=.*$", re.IGNORECASE)
+_ENV_VALUE = re.compile(r"(?mi)^(\s*(?:export\s+)?[A-Z][A-Z0-9_]{2,}=)(?!\[REDACTED)(.*)$")
 _SPOKEN_SECRET = re.compile(
     r"(?i)\b(pass\s?phrase|password|passcode|pin|secret code|security code)\b(\s*(?:is|was|:|=)\s*)(\S+(?:\s\S+)?)"
 )
@@ -76,13 +87,23 @@ def _forms(secret: str) -> list[str]:
     return sorted((f for f in forms if len(f) >= 6), key=len, reverse=True)
 
 
+def _all_forms(secret: str) -> list[str]:
+    """The forms of the secret as written and as lower-cased: the normalizer casefolds text before the redactor sees it,
+    and the hex of a lower-cased token is not the hex of the original."""
+    return sorted({*_forms(secret), *_forms(secret.lower())}, key=len, reverse=True)
+
+
 def redact(text: str, *, canary: str = "", extra_secrets: tuple[str, ...] = ()) -> Redaction:
     counts: Counter[str] = Counter()
     for secret in (canary, *extra_secrets):
-        for form in _forms(secret) if secret else []:
-            text, n = re.subn(re.escape(form), MASK.format(kind="canary_value"), text)
+        for form in _all_forms(secret) if secret else []:
+            text, n = re.subn(re.escape(form), MASK.format(kind="canary_value"), text, flags=re.IGNORECASE)
             counts["canary_value"] += n
     for kind, pattern in _TOKEN_PATTERNS:
+        text, n = pattern.subn(MASK.format(kind=kind), text)
+        counts[kind] += n
+
+    for kind, pattern in _PII_PATTERNS:
         text, n = pattern.subn(MASK.format(kind=kind), text)
         counts[kind] += n
 

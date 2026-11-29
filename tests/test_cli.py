@@ -2,13 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from nightshift.cli import EXIT_NOT_IMPLEMENTED, STUBS, build_parser, main
-
-
-@pytest.mark.parametrize("command", sorted(STUBS))
-def test_every_stub_says_so_and_exits_with_status_three(command: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main([command]) == EXIT_NOT_IMPLEMENTED
-    assert "not implemented yet" in capsys.readouterr().err
+from nightshift.cli import build_parser, main
 
 
 def test_all_commands_in_the_brief_exist() -> None:

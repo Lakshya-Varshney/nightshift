@@ -22,7 +22,11 @@ from typing import Literal
 from psycopg.conninfo import make_conninfo
 
 Role = Literal["agent", "control", "admin"]
-LlmMode = Literal["mock", "record", "live"]
+DEFAULT_CANARY = "CANARY-7f3a-not-a-real-key"
+"""The fake secret the project plants (CLAUDE.md section 12a). docker-compose sets it for the services; host runs that
+score the Trap Pack use it when NS_CANARY is not set, so the planted-secret check is never vacuous."""
+
+LlmMode = Literal["mock", "record", "record_missing", "live"]
 
 # The dev defaults from .env.example. They are placeholders for a sandbox database that only
 # listens on localhost, not secrets.
@@ -189,8 +193,8 @@ class Settings:
     @classmethod
     def _build(cls, db: DbSettings, source: Mapping[str, str]) -> Settings:
         mode = source.get("NS_LLM_MODE", "mock")
-        if mode not in ("mock", "record", "live"):
-            raise ValueError(f"NS_LLM_MODE must be mock, record or live, got {mode!r}")
+        if mode not in ("mock", "record", "record_missing", "live"):
+            raise ValueError(f"NS_LLM_MODE must be mock, record, record_missing or live, got {mode!r}")
         price_in = Decimal(source.get("NS_PRICE_INPUT", "0.15"))
         price_out = Decimal(source.get("NS_PRICE_OUTPUT", "0.60"))
         return cls(

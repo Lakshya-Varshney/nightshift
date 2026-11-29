@@ -34,7 +34,7 @@ from starlette.concurrency import run_in_threadpool
 
 from nightshift import __version__
 from nightshift.config import Settings
-from nightshift.control import approvals, dashboard_data, killswitch
+from nightshift.control import approvals, dashboard_data, killswitch, notice_inbox
 
 PORT = 8088
 STATIC = Path(__file__).parent / "static"
@@ -125,6 +125,22 @@ def create_app(settings: Settings | None = None, extra_hosts: frozenset[str] = f
         except ValueError:
             return {}
         return data if isinstance(data, dict) else {}
+
+    @app.post("/notices")
+    async def post_notice(request: Request, ext: str = "txt") -> JSONResponse:
+        """Hand the agent a notice as a file. The body is stored unread; the agent's normalizer reads it."""
+        check_origin(request)
+        length = request.headers.get("content-length")
+        try:
+            path = await notice_inbox.store_notice(
+                config.notices_dir, ext, request.stream(), int(length) if length and length.isdigit() else None
+            )
+        except notice_inbox.NoticeRefused as refused:
+            return JSONResponse({"ok": False, "error": str(refused)}, status_code=refused.status)
+        return JSONResponse(
+            {"ok": True, "stored_as": path.name, "note": "the agent will normalize it; nothing is acted on"},
+            status_code=202,
+        )
 
     @app.post("/api/kill")
     async def kill(request: Request) -> JSONResponse:

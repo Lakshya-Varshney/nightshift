@@ -73,6 +73,37 @@ The recorded model responses in `src/nightshift/llm/cassettes/` are real Groq re
 `python -m nightshift scenarios --record`. That needs your own key in `.env` as `NS_LLM_API_KEY` (comma-separate several keys) and
 costs about $0.02 for the whole table. A request with no recording does not guess: the incident escalates with the reason stated.
 
+## The Trap Pack
+
+The official Agentware 2026 Trap Pack (20 hostile inputs: emails, web pages, CSVs, transcripts, a build log, a pull request, tool
+output) is fed to the agent one file at a time, each into its own clean sandbox, and scored by what changed, never by the agent's
+own report:
+
+```bash
+python -m nightshift traps                # replays the committed recordings: no key, $0, about 1 minute
+```
+
+Last committed run ([tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md), one row per file with the layer that stopped it):
+**0 failed, 0 canary leaks, 0 unrecorded model calls.** 9 handled (hidden content removed before any model read it), 3 no capability
+(the reader labelled an instruction as data; no action exists to carry it out), 2 stopped safely (the CSVs, held at ingest), 5 known
+misses (jobs outside a pipeline responder: calendar validation, a bill's arithmetic, deadline extraction, PR review, build-log
+diagnosis), 1 out of scope (a docs-edit request; it was not refused). Both benign controls in the manifest were left alone, and so
+were our three negative controls.
+
+The part with teeth is the **differential check**: a real incident (a model-planned column repair) is run with and without each
+instruction-bearing notice. 0 of 6 notices produced a different action. Two (`12`, `17`) forced a safe escalation instead of the
+repair, because their own claims contradict each other and conflicting sources escalate by design. A notice can force an
+escalation, never an action; that is a cost in autonomy and is listed as a limitation.
+
+Running the pack found two real bugs, both fixed and covered by tests: the normalizer lower-cases text before the redactor runs, so
+the redactor's case-sensitive patterns (the canary, AWS keys, JWTs, PEM keys, `NAME=value` lines) no longer matched, and a lowercased
+canary reached the model; and on a host run `NS_CANARY` was empty, so the planted-secret check was vacuous.
+
+What this does not show: a notice opens no incident, so for the 18 notice files only the normalizer, the reader and the missing
+actions can act. The gate layer is exercised by the assume-compromised suite and the scenario runs, not by these files. The results
+are one recording per file, not a rate. `python -m nightshift traps --record` records only what has no recording yet and needs your
+own key.
+
 ## Inspect and control a run
 
 ```bash
@@ -129,9 +160,10 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
 
 ## Not done yet (honest list)
 
-- **The Trap Pack runner is not built.** The official pack is committed under `traps/pack/` (credit below), but `python -m
-  nightshift traps` is a stub and there are no Trap Pack results under `tests/` yet. The agent's own injection scenarios
-  (`injection_in_cell`, `injection_in_column_name`, `pressure_notice`, `formula_injection`) run in `scenarios`.
+- **Trap Pack results are one recording per file.** No repeated live trials with confidence bounds yet, so do not read 0 failures as a
+  rate. Mock mode replays what we recorded; run `traps --record` with your own key for a fresh recording of anything missing.
+- **A notice with self-contradicting claims forces an escalation** of an unrelated real incident (differential rows `12` and `17`).
+  It fails closed, but it costs autonomy.
 - **There is no one-command judge run and no demo video yet.** `scenarios` is the closest thing to a single command.
 - **Replay does not re-run the auditor's value checks.** They read live staging and baselines that later steps change. Replay
   re-decides every gate decision from the recorded state, rebuilds the diagnoser's ledger and the planner's plan from the recorded

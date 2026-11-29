@@ -4,7 +4,8 @@ An OpenAI-compatible client, Groq by default, with three modes (NS_LLM_MODE):
 
     mock    replay cassettes keyed by the sha256 of the canonical request; a miss raises MockMiss and the caller
             falls back to the no-LLM path (hold and escalate). No key, no network, cost $0. The default.
-    record  call live, and save the response as a cassette.
+    record  call live, and save the response as a cassette (an existing cassette for the same request is overwritten).
+    record_missing  replay a request that has a cassette; call live and record only the requests that have none.
     live    call live only.
 
 Rules built in, each one from the section named:
@@ -309,11 +310,11 @@ class LlmClient:
                 )
             if budget is not None:
                 budget.check(estimated + call.max_tokens)
-            if self.mode == "mock":
+            if self.mode == "mock" or (self.mode == "record_missing" and self.store.load(key) is not None):
                 completion = self._replay(call, request, key, model)
             else:
                 completion = await self._live(call, request, key, model, estimated, meta)
-                if self.mode == "record":
+                if self.mode in ("record", "record_missing"):
                     self._record(call, request, completion)
             if budget is not None:
                 budget.charge(completion.input_tokens + completion.output_tokens, completion.cost_micro_usd)
@@ -326,7 +327,7 @@ class LlmClient:
         except LlmError as error:
             if isinstance(error, Killed):
                 await self._discard_client()
-            if self.mode == "record" and isinstance(error, BadGeneration):
+            if self.mode in ("record", "record_missing") and isinstance(error, BadGeneration):
                 self._record_failure(call, request, key, meta)
             outcome = "skipped" if isinstance(error, MockMiss | BudgetExceeded | CallTooLarge) else "error"
             self._trace(call, request, key, None, outcome, error.code, started, incident_id, meta)

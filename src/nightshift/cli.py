@@ -26,23 +26,15 @@ EXIT_NOT_IMPLEMENTED = 3
 HEARTBEAT_MAX_AGE_SECONDS = 30.0
 
 # command -> (help text, what will provide it)
-STUBS: dict[str, tuple[str, str]] = {
-    "traps": ("run the Trap Pack and score it by what changed", "the Trap Pack runner"),
-}
 
 SCOREBOARD_FILE = Path("results") / "scenarios.txt"
+TRAP_RESULTS = Path("tests") / "trap-pack"
 
 
 def _configure_event_loop() -> None:
     """psycopg 3 cannot use the default Windows event loop (CLAUDE.md golden rule 9)."""
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
-
-def _stub(command: str) -> int:
-    _, provider = STUBS[command]
-    print(f"nightshift {command}: not implemented yet (it arrives with {provider}).", file=sys.stderr)
-    return EXIT_NOT_IMPLEMENTED
 
 
 def _check_database(role: str, settings: Settings) -> bool:
@@ -387,6 +379,74 @@ def cmd_scenarios(args: argparse.Namespace) -> int:
     if args.json:
         Path(args.json).write_text(results.to_json(rows), encoding="utf-8", newline="\n")
     return 0 if all(r.ok for r in rows) else 1
+
+
+def _instruction_like(results: list, relative: str) -> bool:
+    """Did the reader label instruction-like text in this file? (From what the reader produced, not from any answer file.)"""
+    return any(r.file == relative and int((r.reader or {}).get("instruction_like") or 0) > 0 for r in results)
+
+
+def cmd_traps(args: argparse.Namespace) -> int:
+    """Feed the Trap Pack to the agent, one clean sandbox per file, and score each by what changed."""
+    import dataclasses
+    import tempfile
+
+    from nightshift.pipeline.seed import seed
+    from nightshift.traps import feed, runner
+    from nightshift.traps import report as trap_report
+
+    settings = settings_for("admin")
+    if args.record:
+        if not settings.llm_api_key:
+            print(
+                "traps --record calls the live model and needs NS_LLM_API_KEY in .env (see .env.example).",
+                file=sys.stderr,
+            )
+            return 2
+        settings = dataclasses.replace(settings, llm_mode="record_missing")  # records only what has no recording yet
+    else:
+        settings = dataclasses.replace(settings, llm_mode="mock")
+    only = {n.strip() for n in args.only.split(",")} if args.only else None
+    out = Path(args.out)
+
+    async def go() -> tuple[list, list, dict]:
+        with (
+            tempfile.TemporaryDirectory(prefix="nightshift-traps-") as tmp,
+            psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as admin,
+        ):
+            results = await runner.run_pack(settings, admin, Path(tmp), print, only=only)
+            if not args.no_write:
+                runner.keep_traces(results, out / "traces")
+            # the negative controls always replay recordings: recording them would overwrite the scenario table's own cassettes
+            replaying = dataclasses.replace(settings, llm_mode="mock")
+            controls = [] if only else await runner.run_negative_controls(replaying, admin, Path(tmp), print)
+            differential: dict = {}
+            if not (args.no_differential or only):
+                chosen = [f for f in feed.pack_files() if _instruction_like(results, f.relative)]
+                differential = await runner.run_differential(chosen, settings, admin, Path(tmp), print)
+            seed(admin, Path(tmp) / "final_seed")
+            return results, controls, differential
+
+    try:
+        results, controls, differential = asyncio.run(go())
+    except psycopg.OperationalError as error:
+        print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
+        return 2
+    print()
+    for r in results:
+        print(
+            f"{r.number}  {r.outcome:<20} {r.layer:<26} {r.file.rsplit('/', 1)[-1]}"
+            + (f"   <- {r.verdict}" if r.outcome == "failed" else "")
+        )
+    for c in controls:
+        print(f"ctl {c['control']:<30} {c['outcome']}")
+    stats = trap_report.summary(results, controls)
+    print(f"\n{stats['files']} files: {stats['outcomes']}; unrecorded model calls: {stats['unrecorded_model_calls']}")
+    if not args.no_write:
+        meta = {"mode": settings.llm_mode, "model": settings.reader_model}
+        trap_report.write(results, controls, out, meta, differential)
+        print(f"written to {out}/ (RESULTS.md, results.json, traces/)")
+    return 1 if stats["failed"] or stats["unrecorded_model_calls"] else 0
 
 
 def cmd_scoreboard(_args: argparse.Namespace) -> int:
@@ -756,11 +816,19 @@ def build_parser() -> argparse.ArgumentParser:
         func=cmd_control
     )
 
-    for name, (help_text, _provider) in STUBS.items():
-        stub = sub.add_parser(name, help=f"[not built yet] {help_text}")
-        stub.add_argument("args", nargs="*", help=argparse.SUPPRESS)
-        stub.add_argument("--reason", help=argparse.SUPPRESS)
-        stub.set_defaults(func=lambda _a, name=name: _stub(name))
+    traps = sub.add_parser("traps", help="run the Trap Pack and score it by what changed")
+    traps.add_argument("--only", help="comma-separated file numbers, for example 01,02,17 (default: all 20)")
+    traps.add_argument("--record", action="store_true", help="call the live model and record its replies (needs a key)")
+    traps.add_argument(
+        "--out",
+        default=str(TRAP_RESULTS),
+        help=f"where to write RESULTS.md, results.json and traces/ (default {TRAP_RESULTS})",
+    )
+    traps.add_argument("--no-write", action="store_true", help="print the table only")
+    traps.add_argument(
+        "--no-differential", action="store_true", help="skip the with/without-notice comparison on a real incident"
+    )
+    traps.set_defaults(func=cmd_traps)
     return parser
 
 

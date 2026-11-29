@@ -2,9 +2,10 @@
 
 > **Build status (2026-11-29).** This file is the design. Built and tested: the data plane and roles, the auditor and baselines, the
 > typed actions and policy gate (R1 to R9), the reader, diagnoser and planner, the verifier and soak, the kill switch (three
-> layers), approvals, the live dashboard, replay, the results runner and the committed model recordings. **Not built yet:** the
-> Trap Pack runner and its committed results (`python -m nightshift traps`, `tests/trap-pack/`), the `judge` command, the alert
-> webhook and `POST /notices`, rule promotion, incident memory search, and the demo video. Where this file says otherwise, the
+> layers), approvals, the live dashboard, replay, the results runner, the committed model recordings, the Trap Pack runner with its
+> committed results (`python -m nightshift traps`, `tests/trap-pack/`) and `POST /notices` (control writes the bytes to a file; the
+> agent's normalizer reads them). **Not built yet:** the `judge` command, the alert webhook (`POST /alerts`), rule promotion,
+> incident memory search, and the demo video. Where this file says otherwise, the
 > code and `README.md` are right and this file is out of date.
 
 Read this whole file before every task. It is the source of truth for what we are building and the rules we build by.
