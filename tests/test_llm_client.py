@@ -534,3 +534,22 @@ def test_a_bad_generation_reported_inside_the_stream_is_retried_once_then_raised
     with pytest.raises(BadGeneration):
         run(make(twice).complete(call()))
     assert len(twice.requests) == 2, "exactly one retry"
+
+
+def test_a_call_rejected_twice_is_recorded_and_replays_as_the_same_failure(tmp_path: Path) -> None:
+    from fake_llm import sse_error
+
+    store = CassetteStore(tmp_path)
+    recorder = make(FakeServer(sse_error("json_validate_failed")), mode="record", store=store)
+    with pytest.raises(BadGeneration):
+        run(recorder.complete(call()))
+    (saved,) = list(tmp_path.glob("*.json"))
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    assert data["response"] == {"error": "bad_generation", "code": "json_validate_failed"}, "no model output is kept"
+    assert data["meta"]["recorded_by"] == "live-recording"
+
+    quiet = FakeServer()
+    replayer = make(quiet, mode="mock", store=store)
+    with pytest.raises(BadGeneration, match="recorded"):
+        run(replayer.complete(call()))
+    assert quiet.requests == [], "replaying a failure makes no request"

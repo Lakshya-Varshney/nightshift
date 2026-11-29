@@ -1,10 +1,10 @@
 {
-  "key": "491294a0a27af72c41a6bf8d1a5c2cac1a62f3f3af7f70d537b95783788dbde7",
+  "key": "f0c824d0fc26b4a0467195dfe03e5d60b0706cf831665227b035cdddd17ddec4",
   "meta": {
     "attempts": 1,
     "model": "openai/gpt-oss-120b",
     "purpose": "diagnose_turn_3",
-    "recorded_at": "2026-11-29T04:55:13Z",
+    "recorded_at": "2026-11-29T05:27:22Z",
     "recorded_by": "live-recording",
     "role": "diagnoser"
   },
@@ -28,7 +28,7 @@
               "arguments": "{\"column\":\"channel\"}",
               "name": "profile_column"
             },
-            "id": "fc_0e2eeb75-beca-48c7-8caf-a4dd1646a923",
+            "id": "fc_e8576216-c0fb-44fa-b23f-43283e3dd986",
             "type": "function"
           }
         ]
@@ -36,7 +36,7 @@
       {
         "content": "{\"ref\":\"t1\",\"result\":{\"baseline_pooled\":{},\"column\":\"channel\",\"mean_ratio\":null,\"observed\":{\"alpha_rate\":0.813559,\"digit_rate\":0.025424,\"distinct_ratio\":0.09375,\"max_length\":55.0,\"min_length\":3.0,\"null_rate\":0.0},\"rows\":64}}",
         "role": "tool",
-        "tool_call_id": "fc_0e2eeb75-beca-48c7-8caf-a4dd1646a923"
+        "tool_call_id": "fc_e8576216-c0fb-44fa-b23f-43283e3dd986"
       },
       {
         "content": "",
@@ -47,7 +47,7 @@
               "arguments": "{}",
               "name": "compare_schema_to_catalog"
             },
-            "id": "fc_bdc41fa5-478b-4224-9bca-bd57968d670d",
+            "id": "fc_07561816-cb24-474f-bf97-661d5679cc07",
             "type": "function"
           }
         ]
@@ -55,7 +55,7 @@
       {
         "content": "{\"ref\":\"t2\",\"result\":{\"contracted_aliases\":{},\"missing_required_columns\":[],\"optional_columns_present\":[\"channel\"],\"profile_matches\":{},\"unmapped_columns\":[]}}",
         "role": "tool",
-        "tool_call_id": "fc_bdc41fa5-478b-4224-9bca-bd57968d670d"
+        "tool_call_id": "fc_07561816-cb24-474f-bf97-661d5679cc07"
       }
     ],
     "model": "openai/gpt-oss-120b",
@@ -231,7 +231,7 @@
     "tool_calls": [
       {
         "arguments": "{}",
-        "id": "fc_00eae7ef-746a-402a-ae5d-6f17934e0377",
+        "id": "fc_7e833759-c8e4-4bd2-a834-90b09c9f9d33",
         "name": "null_rates_vs_baseline"
       }
     ],

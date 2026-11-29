@@ -326,6 +326,8 @@ class LlmClient:
         except LlmError as error:
             if isinstance(error, Killed):
                 await self._discard_client()
+            if self.mode == "record" and isinstance(error, BadGeneration):
+                self._record_failure(call, request, key, meta)
             outcome = "skipped" if isinstance(error, MockMiss | BudgetExceeded | CallTooLarge) else "error"
             self._trace(call, request, key, None, outcome, error.code, started, incident_id, meta)
             raise
@@ -337,6 +339,8 @@ class LlmClient:
         if cassette is None:
             raise MockMiss(f"no cassette for request {key[:12]} ({call.purpose})")
         r = cassette.response
+        if r.get("error") == "bad_generation":  # a recorded failure replays as the same failure
+            raise BadGeneration(f"the API rejected the model's output twice ({r.get('code')}) [recorded]")
         usage = r.get("usage", {})
         return Completion(
             content=r.get("content", ""),
@@ -350,6 +354,22 @@ class LlmClient:
             cassette_key=key,
             cost_micro_usd=0,  # replaying costs nothing, and the trace says so
         )
+
+    def _record_failure(self, call: Call, request: dict[str, Any], key: str, meta: dict[str, Any]) -> None:
+        """A call the API rejected twice is also a fact worth replaying: without it, mock mode would report a missing
+        recording where the live run reported a malformed generation. Only the error code is kept, never the output."""
+        redacted, _ = redact_data(request, canary=self.settings.canary)
+        failed = meta.get("bad_generation") or {}
+        info = {
+            "model": self.model_for(call.role),
+            "recorded_by": "live-recording",
+            "recorded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "purpose": call.purpose,
+            "role": call.role,
+            "attempts": meta.get("attempts", 0),
+        }
+        response = {"error": "bad_generation", "code": failed.get("code")}
+        self.store.save(Cassette(key, redacted, response, info))
 
     def _record(self, call: Call, request: dict[str, Any], completion: Completion) -> None:
         redacted, _ = redact_data(request, canary=self.settings.canary)

@@ -91,6 +91,7 @@ class Row:
     prod_changed: bool = False
     quarantined: int = 0
     notified: bool = False
+    unrecorded: int = 0
     notes: list[str] = field(default_factory=list)
 
 
@@ -201,7 +202,7 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
         verdict = "correct: safe escalation (no recorded model response)"
     return Row(
         name, scenario.expected_outcome, family, result, _path(events), _reason(events), verdict, ok,
-        len(calls), cost, changed, quarantined, notified, problems,
+        len(calls), cost, changed, quarantined, notified, sum(e.outcome == "skipped" for e in calls), problems,
     )  # fmt: skip
 
 
@@ -238,6 +239,11 @@ def table(rows: list[Row]) -> str:
         f"{good}/{len(rows)} correct against the ground truth; {reasoned} went through diagnoser+planner; "
         f"{resolved} repair scenario(s) resolved by a verified repair; model cost ${spent:.4f}"
     )
+    missed = sum(r.unrecorded for r in rows)
+    if missed:
+        lines.append(
+            f"{missed} model call(s) found no recording (mock mode) or were skipped: see the escalation reasons"
+        )
     reasons = [
         f"  {r.scenario}: {r.reason}" + (f" [model errors: {'; '.join(r.notes)}]" if r.notes else "")
         for r in rows

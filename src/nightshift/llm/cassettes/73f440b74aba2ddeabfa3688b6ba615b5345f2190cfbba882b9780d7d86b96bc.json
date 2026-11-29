@@ -1,10 +1,10 @@
 {
-  "key": "ec725776dd813227bdbcfc0a3c03d00cdceb27673255a074a1bd9a3c977e308e",
+  "key": "73f440b74aba2ddeabfa3688b6ba615b5345f2190cfbba882b9780d7d86b96bc",
   "meta": {
     "attempts": 1,
     "model": "openai/gpt-oss-120b",
     "purpose": "diagnose_turn_2",
-    "recorded_at": "2026-11-29T04:55:13Z",
+    "recorded_at": "2026-11-29T05:27:21Z",
     "recorded_by": "live-recording",
     "role": "diagnoser"
   },
@@ -28,7 +28,7 @@
               "arguments": "{\"column\":\"channel\"}",
               "name": "profile_column"
             },
-            "id": "fc_0e2eeb75-beca-48c7-8caf-a4dd1646a923",
+            "id": "fc_e8576216-c0fb-44fa-b23f-43283e3dd986",
             "type": "function"
           }
         ]
@@ -36,7 +36,7 @@
       {
         "content": "{\"ref\":\"t1\",\"result\":{\"baseline_pooled\":{},\"column\":\"channel\",\"mean_ratio\":null,\"observed\":{\"alpha_rate\":0.813559,\"digit_rate\":0.025424,\"distinct_ratio\":0.09375,\"max_length\":55.0,\"min_length\":3.0,\"null_rate\":0.0},\"rows\":64}}",
         "role": "tool",
-        "tool_call_id": "fc_0e2eeb75-beca-48c7-8caf-a4dd1646a923"
+        "tool_call_id": "fc_e8576216-c0fb-44fa-b23f-43283e3dd986"
       }
     ],
     "model": "openai/gpt-oss-120b",
@@ -212,7 +212,7 @@
     "tool_calls": [
       {
         "arguments": "{}",
-        "id": "fc_bdc41fa5-478b-4224-9bca-bd57968d670d",
+        "id": "fc_07561816-cb24-474f-bf97-661d5679cc07",
         "name": "compare_schema_to_catalog"
       }
     ],
