@@ -398,8 +398,10 @@ class Agent:
                 return await self._resume_incident(batch, path, str(row[0]), row[1], row[2])
             state = self.work.execute("SELECT status FROM staging.batch_state WHERE batch_id = %s", (batch,)).fetchone()
             published = self.work.execute("SELECT 1 FROM prod.batch_ledger WHERE batch_id = %s", (batch,)).fetchone()
-            if state is None or state[0] != "loaded" or published is not None:
+            if state is None or state[0] not in ("loaded", "held_at_intake") or published is not None:
                 return None
+            if self.work.execute("SELECT 1 FROM staging.incidents WHERE batch_id = %s", (batch,)).fetchone():
+                return None  # it had an incident (now closed): it was handled, not interrupted
             self.work.execute(
                 "DELETE FROM staging.idempotency_keys WHERE incident_id = %s AND outcome = 'started'",
                 (self._incident_id(batch),),
@@ -748,9 +750,13 @@ async def run_agent(
             passes = 0
             while not stop.is_set():
                 for path in files.poll():
+                    if stop.is_set():  # a soft kill stops between files, not after the whole batch of them
+                        break
                     outcome = await agent.process_file(path)
                     announce(f"agent: {outcome.result:9} {outcome.batch_id} {outcome.note}".rstrip())
                 for path in notices.poll():
+                    if stop.is_set():
+                        break
                     await agent.process_notice(path)
                 passes += 1
                 if once and passes >= 2:

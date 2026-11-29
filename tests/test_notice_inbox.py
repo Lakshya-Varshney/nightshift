@@ -13,13 +13,14 @@ from nightshift.control.app import create_app
 from nightshift.control.notice_inbox import MAX_NOTICE_BYTES
 from nightshift.intake.normalize import normalize
 
-HEADERS = {"X-NightShift": "1"}
+TOKEN = "test-control-token"
+HEADERS = {"X-NightShift": "1", "X-NightShift-Token": TOKEN}
 
 
 @pytest.fixture
 def client(tmp_path: Path) -> TestClient:
     settings = dataclasses.replace(Settings.for_host("control"), notices_dir=tmp_path / "notices")
-    return TestClient(create_app(settings), base_url="http://127.0.0.1")
+    return TestClient(create_app(settings, token=TOKEN), base_url="http://127.0.0.1")
 
 
 def stored(tmp_path: Path) -> list[Path]:
@@ -70,7 +71,10 @@ def test_an_empty_notice_is_refused(client: TestClient, tmp_path: Path) -> None:
 
 
 def test_a_call_without_the_header_or_from_another_host_is_refused(client: TestClient, tmp_path: Path) -> None:
-    assert client.post("/notices?ext=txt", content=b"x").status_code == 403
+    assert client.post("/notices?ext=txt", content=b"x").status_code == 401, "no token"
+    assert client.post("/notices?ext=txt", content=b"x", headers={"X-NightShift-Token": TOKEN}).status_code == 403, (
+        "the token but no X-NightShift header"
+    )
     assert (
         client.post("/notices?ext=txt", content=b"x", headers={**HEADERS, "Host": "evil.example.com"}).status_code
         == 403

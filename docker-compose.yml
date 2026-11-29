@@ -19,6 +19,7 @@ x-app-build: &app-build
 services:
   db:
     image: postgres:16-alpine
+    networks: [agent_net, control_net]
     # reserved_connections keeps slots for ns_control (via pg_use_reserved_connections) so the
     # kill switch can still log in if a runaway agent uses up every normal connection.
     # max_prepared_transactions=0 is the default; it is stated because a prepared transaction
@@ -54,6 +55,9 @@ services:
     build: *app-build
     image: nightshift:dev
     command: ["python", "-m", "nightshift", "agent"]
+    # Only the database is reachable from here: no route to the control plane, so a compromised agent process cannot call it
+    # (D-029). The kill switch and the approvals do not depend on a header check an attacker inside the network could forge.
+    networks: [agent_net]
     depends_on:
       db:
         condition: service_healthy
@@ -106,6 +110,7 @@ services:
     build: *app-build
     image: nightshift:dev
     command: ["python", "-m", "nightshift", "control"]
+    networks: [control_net]
     depends_on:
       db:
         condition: service_healthy
@@ -116,6 +121,10 @@ services:
       NS_DB_USER: ns_control
       NS_DB_PASSWORD: ${NS_CONTROL_DB_PASSWORD:-ns_control_dev}
       NS_NOTICES_DIR: /data/notices
+      # the secret that tells the person at the keyboard from a process in the agent container (D-029). Empty: a random one is
+      # made at start and printed in this service's log. It is passed to this service only.
+      NS_CONTROL_TOKEN: ${NS_CONTROL_TOKEN:-}
+      NS_CONTROL_PORT_PUBLIC: ${NS_CONTROL_PORT:-8088}
       NS_LLM_MODE: ${NS_LLM_MODE:-mock}
       NS_PRICE_INPUT: ${NS_PRICE_INPUT:-0.15}
       NS_PRICE_OUTPUT: ${NS_PRICE_OUTPUT:-0.60}
@@ -146,6 +155,10 @@ services:
       retries: 3
       start_period: 15s
     restart: unless-stopped
+
+networks:
+  agent_net: {}
+  control_net: {}
 
 volumes:
   pgdata:

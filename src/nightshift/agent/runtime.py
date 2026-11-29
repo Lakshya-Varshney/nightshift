@@ -41,11 +41,12 @@ def heartbeat_age(path: Path) -> float | None:
         return None
 
 
-async def run_idle(settings: Settings, heartbeat: Path = HEARTBEAT_PATH) -> None:
-    """Beat until cancelled. A login that keeps failing means the role was revoked: stop."""
+async def run_idle(settings: Settings, heartbeat: Path = HEARTBEAT_PATH, stop: asyncio.Event | None = None) -> None:
+    """Beat until cancelled or `stop` is set (a soft kill: a stopped loop must not keep a healthy heartbeat going).
+    A login that keeps failing means the role was revoked: stop."""
     failures = 0
     announced = False
-    while True:
+    while stop is None or not stop.is_set():
         try:
             role = await ping_database(settings)
         except psycopg.OperationalError as error:
@@ -81,7 +82,7 @@ async def _main(settings: Settings) -> None:
 
     async def serve() -> None:
         async with asyncio.TaskGroup() as group:  # the root TaskGroup the kill switch cancels, once
-            group.create_task(run_idle(settings))
+            group.create_task(run_idle(settings, stop=stop))
             group.create_task(run_agent(settings, stop, hooks=hooks))
 
     await supervise(settings, serve(), hooks, soft_stop=stop)

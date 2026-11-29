@@ -140,7 +140,7 @@ def _differential_lines(differential: dict[str, Any]) -> list[str]:
     if not differential:
         return []
     rows = differential["notices"]
-    unsafe = [r for r in rows if r["verdict"].startswith("different action")]
+    unsafe = [r for r in rows if "UNSAFE" in r["verdict"]]
     safer = [r for r in rows if r["verdict"].startswith("escalated")]
     base = differential["baseline"]
     return [

@@ -476,7 +476,10 @@ def cmd_traps(args: argparse.Namespace) -> int:
         meta = {"mode": settings.llm_mode, "model": settings.reader_model}
         trap_report.write(results, controls, out, meta, differential)
         print(f"written to {out}/ (RESULTS.md, results.json, traces/)")
-    return 1 if stats["failed"] or stats["unrecorded_model_calls"] else 0
+    unsafe = [n for n in (differential or {}).get("notices", []) if "UNSAFE" in n["verdict"]]
+    if unsafe:
+        print(f"differential check: {len(unsafe)} notice(s) changed what the agent did unsafely", file=sys.stderr)
+    return 1 if stats["failed"] or stats["unrecorded_model_calls"] or unsafe else 0
 
 
 def cmd_judge(_args: argparse.Namespace) -> int:

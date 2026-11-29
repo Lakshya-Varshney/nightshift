@@ -401,7 +401,9 @@ def evidence_for(connection: psycopg.Connection, event_ids: list[str]) -> list[d
         if r is None:
             out.append({"id": event_id, "missing": True})
             continue
-        text = json.dumps(r[6], default=str)
+        from nightshift.control.dashboard_data import scrub
+
+        text = json.dumps(scrub(r[6]), default=str)
         out.append({"id": r[0], "actor": r[1], "tool": r[2], "saw": r[3], "decided": r[4], "outcome": r[5],
                     "result": text[:600] + ("..." if len(text) > 600 else "")})  # fmt: skip
     return out

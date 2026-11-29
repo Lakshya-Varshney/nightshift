@@ -273,8 +273,8 @@ async def run_soak(
     rounds = max(1, math.ceil(seconds / interval)) if seconds > 0 else 1
     pause = seconds / rounds if seconds > 0 else 0.0
     outcomes: list[dict[str, Any]] = []
-    for index in range(rounds):
-        if index:
+    for _ in range(rounds):
+        if pause:  # the window really lasts `seconds`: one pause before each round, the last included
             await sleep(pause)
         flags = dict(connection.execute("SELECT name, value FROM control.flags").fetchall())
         fingerprint = connection.execute("SELECT prod.staging_fingerprint(%s)", (batch_id,)).fetchone()

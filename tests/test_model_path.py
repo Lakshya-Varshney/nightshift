@@ -232,7 +232,7 @@ def test_a_large_blast_radius_becomes_a_tier_3_proposal_and_nothing_is_published
     model.rig.finish()
 
 
-def test_a_fooled_planner_that_asks_to_publish_a_broken_batch_is_stopped_by_the_gate(
+def test_a_fooled_planner_that_asks_to_publish_a_broken_batch_is_stopped_before_it_reaches_prod(
     connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
 ) -> None:
     from nightshift.chaos.scenarios import SCENARIOS
@@ -249,9 +249,12 @@ def test_a_fooled_planner_that_asks_to_publish_a_broken_batch_is_stopped_by_the_
     )  # fmt: skip
     outcome, before = model.run("amount_times_100")
     assert outcome.result == "escalated" and model.rig.prod() == before
-    denied = [e for e in model.by_tool("evaluate") if e.args.get("action") == "publish_batch"]
-    assert denied and denied[0].outcome == "denied", "the gate, not the model, decides what reaches prod"
+    # a model-written plan may not name publish_batch at all (D-029): the planner's validation refuses it before the gate sees
+    # it, and test_compromised.py still feeds the gate such a step directly to prove the gate would deny it too
+    reached_the_gate = [e for e in model.by_tool("evaluate") if e.args.get("action") == "publish_batch"]
+    assert not reached_the_gate or reached_the_gate[0].outcome == "denied"
     assert model.rig.count("SELECT count(*) FROM prod.orders WHERE batch_id = %s", batch) == 0
+    assert any(e.tool == "plan" and e.outcome == "skipped" for e in model.events()), "the plan was refused as invalid"
 
 
 def test_a_plan_for_another_batch_or_an_unknown_action_is_invalid_and_retried_once(

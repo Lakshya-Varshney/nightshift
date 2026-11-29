@@ -28,6 +28,8 @@ class LandingWatcher:
         for path in sorted(self._directory.iterdir()):
             if path.name.startswith(".") or path.name.endswith(IGNORED_SUFFIXES) or not path.is_file():
                 continue
+            if path.is_symlink():  # a link to a file outside the folder would be read as if it had landed here (D-029)
+                continue
             try:
                 stat = path.stat()
             except FileNotFoundError:

@@ -9,16 +9,23 @@
     POST /api/approvals/{id}/approve | deny     record WHO decided; approving also dispatches the action (control only)
     GET  /healthz
 
-The service runs as ns_control and never has the LLM key. Every POST needs the header `X-NightShift: 1` and a Host (and
-Origin, if the browser sent one) that is this machine: a page on another site cannot set a custom header without a CORS
-preflight this app never answers, and the host check stops DNS rebinding. Bind it to localhost (compose publishes the port on
-127.0.0.1 only) unless you put your own authentication in front of it.
+The service runs as ns_control and never has the LLM key.
+
+Who may call it (D-029). Every /api/* route and POST /notices needs a secret TOKEN: a random value made when the service starts
+(or `NS_CONTROL_TOKEN`), printed once in the service log as a link ending `#token=...`, and never given to the agent
+container. A header check alone is not enough: a process in the agent container can reach the published port through the
+Docker host and forge `Host: 127.0.0.1` and `X-NightShift: 1`, so only a secret the agent cannot read tells the person at
+the keyboard from a compromised agent. The token travels in the `X-NightShift-Token` header (the page sets it) or, for the
+event stream, which cannot set headers, in `?token=`. On top of that every POST needs `X-NightShift: 1`, and every /api call
+a Host (and Origin, if sent) that is this machine, with no `user@` trick in the Host, which stops DNS rebinding. Bind it to
+localhost (compose publishes the port on 127.0.0.1 only).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import secrets
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -40,6 +47,7 @@ PORT = 8088
 STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
 ACTION_HEADER = "x-nightshift"
+TOKEN_HEADER = "x-nightshift-token"
 
 
 def _connect(settings: Settings) -> psycopg.Connection:
@@ -50,24 +58,46 @@ def _sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
-def create_app(settings: Settings | None = None, extra_hosts: frozenset[str] = frozenset()) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, extra_hosts: frozenset[str] = frozenset(), token: str | None = None
+) -> FastAPI:
     config = settings or (Settings.from_env() if os.environ.get("NS_DB_USER") else Settings.for_host("control"))
     allowed_hosts = (
         LOCAL_HOSTS | extra_hosts | frozenset(filter(None, os.environ.get("NS_CONTROL_ALLOWED_HOSTS", "").split(",")))
     )
     app = FastAPI(title="NightShift control plane", version=__version__)
     app.state.settings = config
+    secret = token or os.environ.get("NS_CONTROL_TOKEN") or secrets.token_urlsafe(24)
+    app.state.token = secret
 
-    def check_origin(request: Request) -> None:
-        """A state-changing call must come from this machine's own page: custom header, local Host, local Origin."""
-        if request.headers.get(ACTION_HEADER) != "1":
-            raise HTTPException(403, "missing the X-NightShift header: a call from another site is refused")
-        host = urlparse("//" + (request.headers.get("host") or "")).hostname or ""
-        if host not in {h.strip("[]") for h in allowed_hosts}:
-            raise HTTPException(403, "this host name is not allowed to press the controls")
+    def check_host(request: Request) -> None:
+        """The Host (and Origin, if sent) must be this machine, with no `user@` in the Host (DNS rebinding, userinfo tricks)."""
+        raw = request.headers.get("host") or ""
+        if "@" in raw:
+            raise HTTPException(403, "this host name is not allowed")
+        if (urlparse("//" + raw).hostname or "") not in {h.strip("[]") for h in allowed_hosts}:
+            raise HTTPException(403, "this host name is not allowed to use the control plane")
         origin = request.headers.get("origin")
         if origin and (urlparse(origin).hostname or "") not in {h.strip("[]") for h in allowed_hosts}:
-            raise HTTPException(403, "this origin is not allowed to press the controls")
+            raise HTTPException(403, "this origin is not allowed to use the control plane")
+
+    def check_token(request: Request) -> None:
+        """The secret the agent container does not have. Header for fetch calls, `?token=` for the event stream."""
+        given = request.headers.get(TOKEN_HEADER) or request.query_params.get("token") or ""
+        if not secrets.compare_digest(given.encode(), secret.encode()):
+            raise HTTPException(
+                401, "a control-plane token is required: open the link printed in the control service log"
+            )
+
+    def check_read(request: Request) -> None:
+        check_host(request)
+        check_token(request)
+
+    def check_origin(request: Request) -> None:
+        """A state-changing call: the token, the custom header, a local Host and a local Origin."""
+        check_read(request)
+        if request.headers.get(ACTION_HEADER) != "1":
+            raise HTTPException(403, "missing the X-NightShift header: a call from another site is refused")
 
     @app.get("/")
     def index() -> FileResponse:
@@ -84,12 +114,17 @@ def create_app(settings: Settings | None = None, extra_hosts: frozenset[str] = f
         return JSONResponse({"ok": True, "role": str(row[0]) if row else "", "version": __version__})
 
     @app.get("/api/state")
-    def state() -> JSONResponse:
+    def state(request: Request) -> JSONResponse:
+        check_read(request)
         with _connect(config) as connection:
             return JSONResponse(dashboard_data.snapshot(connection, config))
 
     @app.get("/api/events")
-    def events(max_seconds: float | None = None, snapshot_every: float = 1.0, poll: float = 0.4) -> StreamingResponse:
+    def events(
+        request: Request, max_seconds: float | None = None, snapshot_every: float = 1.0, poll: float = 0.4
+    ) -> StreamingResponse:
+        check_read(request)
+
         def stream() -> Iterator[str]:
             started = time.monotonic()
             seen: set[str] = set()
@@ -213,5 +248,10 @@ app = create_app() if os.environ.get("NS_DB_USER") else None  # the service buil
 def main() -> int:
     service = app or create_app()
     host = os.environ.get("NS_CONTROL_HOST", "127.0.0.1")
+    port_shown = os.environ.get("NS_CONTROL_PORT_PUBLIC") or os.environ.get("NS_CONTROL_PORT") or str(PORT)
+    print(
+        f"control plane: open http://127.0.0.1:{port_shown}/#token={service.state.token}  (the token never leaves this log)",
+        flush=True,
+    )
     uvicorn.run(service, host=host, port=PORT, log_level="info")
     return 0

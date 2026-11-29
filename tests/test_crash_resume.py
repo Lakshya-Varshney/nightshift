@@ -38,10 +38,48 @@ CHILD = dedent(
         outbox_dir=tmp / "outbox", traces_dir=tmp / "traces", soak_seconds=0.0,
     )
 
-    def die(ctx, args):
+    mode = sys.argv[4] if len(sys.argv) > 4 else "inside"
+
+    def die(*_a, **_k):
         os._exit(137)
 
-    object.__setattr__(REGISTRY[die_in], "run", die)
+    if mode == "inside":  # the process dies inside the action's transaction
+        object.__setattr__(REGISTRY[die_in], "run", die)
+    elif mode == "after_commit":  # the action ran and its transaction COMMITTED; the process dies right after the commit
+        from psycopg import Transaction
+
+        spec, real_run, ran = REGISTRY[die_in], REGISTRY[die_in].run, {"yes": False}
+
+        def run(ctx, args):
+            outcome = real_run(ctx, args)
+            ran["yes"] = True
+            return outcome
+
+        object.__setattr__(spec, "run", run)
+        real_exit = Transaction.__exit__
+
+        def exit_(self, *exc):
+            result = real_exit(self, *exc)
+            if ran["yes"]:
+                os._exit(137)
+            return result
+
+        Transaction.__exit__ = exit_
+    elif mode == "intake_state":  # the rows are loaded; the process dies as it records the batch state
+        import nightshift.intake.ingest as ingest
+
+        real_record = ingest._record_state
+
+        def record(connection, batch_id, status, *args, **kwargs):
+            if status == "loaded":
+                os._exit(137)
+            return real_record(connection, batch_id, status, *args, **kwargs)
+
+        ingest._record_state = record
+    elif mode == "after_audit":  # the audit ran; the process dies before the incident is opened
+        from nightshift.agent.loop import Agent as _Agent
+
+        _Agent._open_incident = die
     work = psycopg.connect(settings.db.conninfo(), autocommit=True)
     trace = psycopg.connect(settings.db.conninfo(), autocommit=True)
     agent = Agent(settings, work, trace)
@@ -51,11 +89,11 @@ CHILD = dedent(
 )
 
 
-def crash(tmp_path: Path, target: Path, die_in: str) -> subprocess.CompletedProcess[str]:
+def crash(tmp_path: Path, target: Path, die_in: str, mode: str = "inside") -> subprocess.CompletedProcess[str]:
     script = tmp_path / "crash_agent.py"
     script.write_text(CHILD, encoding="utf-8")
     return subprocess.run(  # noqa: S603
-        [sys.executable, "-I", str(script), str(tmp_path), str(target), die_in],
+        [sys.executable, "-I", str(script), str(tmp_path), str(target), die_in, mode],
         capture_output=True, text=True, timeout=120, check=False,
     )  # fmt: skip
 
@@ -175,3 +213,68 @@ def test_a_batch_that_was_loaded_but_never_audited_is_started_again(
     assert rig.admin.execute(
         "SELECT count(*) FROM prod.batch_ledger WHERE batch_id = %s", (outcome.batch_id,)
     ).fetchone() == (1,)
+
+
+def test_a_step_that_committed_and_was_killed_before_it_was_recorded_is_not_run_a_second_time(
+    connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
+) -> None:
+    """The judge's C3: the action's commit and the `done` mark must be one transaction."""
+    rig = Rig(connect, tmp_path)
+    landed = rig.land("utf8_bom")
+    target = landed.landing_files[0]
+    child = crash(tmp_path, target, "rerun_ingest", mode="after_commit")
+    assert child.returncode == 137, child.stderr[-400:]
+    assert keys(rig).get("rerun_ingest") == "done", "committed with the action, so a resume knows it ran"
+    outcome = rig.process(target)
+    assert outcome.result == "published", outcome
+    resumed = read_file_events(rig.agent.trace.path)[0]
+    assert sorted(e.args["action"] for e in resumed if e.tool == "resume_skip") == ["normalize_file", "rerun_ingest"]
+    assert not any(e.tool in ("normalize_file", "rerun_ingest") and e.outcome == "ok" for e in resumed)
+    assert rig.admin.execute(
+        "SELECT count(*) FROM prod.batch_ledger WHERE batch_id = %s", (outcome.batch_id,)
+    ).fetchone() == (1,)
+
+
+def test_a_process_killed_between_loading_the_rows_and_recording_the_state_can_be_retried(
+    connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
+) -> None:
+    """The judge's C4: rows and batch state are one transaction, so the retry loads cleanly instead of failing forever."""
+    rig = Rig(connect, tmp_path)
+    landed = rig.land("clean")
+    target = landed.landing_files[0]
+    child = crash(tmp_path, target, "ingest", mode="intake_state")
+    assert child.returncode == 137, child.stderr[-400:]
+    batch = target.stem
+    assert rig.admin.execute("SELECT count(*) FROM raw.order_rows WHERE batch_id = %s", (batch,)).fetchone() == (0,)
+    assert rig.admin.execute("SELECT count(*) FROM staging.batch_state WHERE batch_id = %s", (batch,)).fetchone() == (
+        0,
+    )
+    outcome = rig.process(target)
+    assert outcome.result == "published", outcome
+
+
+def test_a_file_held_at_intake_and_killed_before_its_incident_opened_is_still_handled(
+    connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
+) -> None:
+    """The judge's H5: a batch held at intake with no incident row yet must not be skipped forever."""
+    rig = Rig(connect, tmp_path)
+    landed = rig.land("header_only")
+    target = landed.landing_files[0]
+    child = crash(tmp_path, target, "open", mode="after_audit")
+    assert child.returncode == 137, child.stderr[-400:]
+    assert rig.admin.execute("SELECT count(*) FROM staging.incidents").fetchone() == (0,)
+    outcome = rig.process(target)
+    assert outcome.result == "escalated" and outcome.incident_id, "the held batch reached a human"
+    assert not any(e.tool == "publish_batch" for e in read_file_events(rig.agent.trace.path)[0])
+
+
+def test_a_held_at_intake_file_that_was_fully_handled_is_not_handled_again_after_a_restart(
+    connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
+) -> None:
+    rig = Rig(connect, tmp_path)
+    landed = rig.land("header_only")
+    first = rig.process(landed.landing_files[0])
+    assert first.result == "escalated"
+    again = rig.process(landed.landing_files[0])
+    assert again.result == "skipped"
+    assert rig.admin.execute("SELECT count(*) FROM staging.incidents").fetchone() == (1,)

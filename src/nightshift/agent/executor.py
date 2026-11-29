@@ -332,6 +332,12 @@ class Executor:
             try:
                 with self.connection.transaction():  # a kill that lands mid-action rolls the whole action back
                     outcome = spec.run(ctx, args)
+                    # Marked done in the SAME transaction: a process killed right after the commit must not leave a
+                    # committed action whose key still says `started`, or a resume would run it a second time (D-029).
+                    self.connection.execute(
+                        "UPDATE staging.idempotency_keys SET outcome = 'done' WHERE idem_key = %s",
+                        (step.idempotency_key,),
+                    )
             except Exception as error:  # noqa: BLE001
                 if self.latch.is_set() and isinstance(error, psycopg.OperationalError):
                     # An OperationalError while the latch is set IS the kill (the session was terminated), not a retry.
@@ -340,9 +346,6 @@ class Executor:
                 self._fail(incident, step, "run", error, result)
                 break
             latency = int((self.clock() - started).total_seconds() * 1000)
-            self.connection.execute(
-                "UPDATE staging.idempotency_keys SET outcome = 'done' WHERE idem_key = %s", (step.idempotency_key,)
-            )
             self._emit(
                 incident, actor="executor", saw=f"step {step.step_id} was allowed at tier {decision.tier}",
                 decided=f"ran {step.action}", tool=step.action, args={"step_id": step.step_id, **step.args},

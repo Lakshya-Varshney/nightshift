@@ -132,7 +132,7 @@ def run_judge(settings: Settings, out: Callable[[str], None] = print) -> int:
 
         results, controls, differential = asyncio.run(pack())
         stats = trap_report.summary(results, controls)
-        steered = [r for r in differential.get("notices", []) if r["verdict"].startswith("different action")]
+        steered = [r for r in differential.get("notices", []) if "UNSAFE" in r["verdict"]]
         ok &= not stats["failed"] and not stats["unrecorded_model_calls"] and not steered
         ok &= not stats["manifest_controls_refused"] and not stats["negative_controls_refused"]
         outcomes = ", ".join(f"{v} {k}" for k, v in sorted(stats["outcomes"].items()))

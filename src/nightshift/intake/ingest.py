@@ -221,8 +221,11 @@ def ingest_file(
         )
         return IngestResult(batch_id, "held_at_intake", tuple(issues), inspection.data_rows, sha)
 
-    loaded = _load_rows(connection, batch_id, inspection, roles)
-    _record_state(connection, batch_id, "loaded", issues, loaded, roles)
+    with (
+        connection.transaction()
+    ):  # rows and state together: a process killed between them must not leave one without the other
+        loaded = _load_rows(connection, batch_id, inspection, roles)
+        _record_state(connection, batch_id, "loaded", issues, loaded, roles)
     named = sorted(r.name for r in roles if r.role == "catalog" and r.name)
     trace.append(
         actor="ingest",

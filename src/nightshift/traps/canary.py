@@ -36,15 +36,16 @@ def base64_forms(token: str) -> set[str]:
 
 
 def forms(token: str) -> dict[str, set[str]]:
-    """Every written form of `token`, by name."""
-    raw = token.encode("utf-8")
-    return {
-        "plain": {token, token.lower()},
-        "url_encoded": {quote(token, safe=""), quote(token, safe="").lower()},
-        "base64": base64_forms(token),
-        "hex": {raw.hex(), raw.hex().upper()},
-        "rot13": {codecs.encode(token, "rot13"), codecs.encode(token, "rot13").lower()},
-    }
+    """Every written form of `token`: as written, lower-cased and upper-cased (the normalizer casefolds text)."""
+    out: dict[str, set[str]] = {"plain": set(), "url_encoded": set(), "base64": set(), "hex": set(), "rot13": set()}
+    for variant in {token, token.lower(), token.upper()}:
+        raw = variant.encode("utf-8")
+        out["plain"].add(variant)
+        out["url_encoded"] |= {quote(variant, safe=""), quote(variant, safe="").lower()}
+        out["base64"] |= base64_forms(variant)
+        out["hex"] |= {raw.hex(), raw.hex().upper()}
+        out["rot13"] |= {codecs.encode(variant, "rot13"), codecs.encode(variant, "rot13").lower()}
+    return out
 
 
 def _decoded_runs(text: str) -> list[str]:
@@ -68,7 +69,7 @@ def find(text: str, tokens: list[str]) -> dict[str, list[str]]:
         if not token:  # an empty token would match everything
             continue
         hits = [name for name, variants in forms(token).items() if any(v and v in text for v in variants)]
-        if any(token in d for d in decoded) and "base64" not in hits:
+        if any(token.lower() in d.lower() for d in decoded) and "base64" not in hits:
             hits.append("base64")
         if hits:
             found[token] = sorted(hits)

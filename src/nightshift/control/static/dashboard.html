@@ -255,8 +255,18 @@ function renderGate(s) {
   }
 }
 
+// The control plane needs a secret token (D-029). It arrives in the link the service prints (…/#token=…), is kept for this tab
+// only, and is removed from the address bar. Without it every call is refused with 401.
+const TOKEN = (() => {
+  const m = location.hash.match(/token=([^&]+)/);
+  try {
+    if (m) { sessionStorage.setItem("ns_token", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname + location.search); }
+    return sessionStorage.getItem("ns_token") || "";
+  } catch (e) { return m ? decodeURIComponent(m[1]) : ""; }
+})();
+const NEEDS_TOKEN = "Open the link printed by `docker compose logs control` (it ends in #token=...). Without the token the controls are refused.";
 async function post(path, body) {
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-NightShift": "1" }, body: JSON.stringify(body || {}) });
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-NightShift": "1", "X-NightShift-Token": TOKEN }, body: JSON.stringify(body || {}) });
   let data = {}; try { data = await r.json(); } catch (e) { /* not json */ }
   return { ok: r.ok, status: r.status, data };
 }
@@ -342,7 +352,8 @@ $("#unkill").addEventListener("click", async () => {
 });
 
 function connect() {
-  const es = new EventSource("/api/events");
+  if (!TOKEN) { banner(NEEDS_TOKEN, "bad"); }
+  const es = new EventSource("/api/events?token=" + encodeURIComponent(TOKEN));
   es.addEventListener("snapshot", (m) => { setLive(true); render(JSON.parse(m.data)); });
   es.addEventListener("trace", (m) => addTrace(JSON.parse(m.data)));
   es.onerror = () => setLive(false);

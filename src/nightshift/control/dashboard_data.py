@@ -9,6 +9,7 @@ all of it with textContent, never as HTML.
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -79,10 +80,25 @@ def _without_request(args: Any) -> Any:
     return args
 
 
+UNTRUSTED_KEYS = frozenset({"response", "quotes", "bad_generation", "request"})
+"""Result fields that hold text written by a notice or by the model. The trace keeps them (they are evidence); the dashboard
+stream and the approval screen do not repeat them (D-029): a quote from a hostile notice has no business on a page."""
+
+
+def scrub(value: Any, depth: int = 0) -> Any:
+    """`value` without the untrusted fields, and with secrets and the planted canary masked, for display."""
+    from nightshift.config import DEFAULT_CANARY
+    from nightshift.intake.redact import redact_data
+
+    if isinstance(value, dict) and depth < 4:
+        value = {k: scrub(v, depth + 1) for k, v in value.items() if k not in UNTRUSTED_KEYS}
+    elif isinstance(value, list) and depth < 4:
+        value = [scrub(v, depth + 1) for v in value]
+    return redact_data(value, canary=os.environ.get("NS_CANARY") or DEFAULT_CANARY)[0] if depth == 0 else value
+
+
 def _without_response(result: Any) -> Any:
-    if isinstance(result, dict) and "response" in result:
-        return {k: v for k, v in result.items() if k != "response"}
-    return result
+    return scrub(result)
 
 
 EVENT_COLUMNS = (

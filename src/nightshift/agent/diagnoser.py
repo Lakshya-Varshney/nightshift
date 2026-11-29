@@ -130,6 +130,7 @@ async def diagnose(
     tools = tool_schemas(ctx)
     messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM}, _first_message(ctx)]
     refs: dict[str, str] = {}
+    evidence: dict[str, str] = {}  # the refs the gate may accept as evidence (see below)
     corrected = False
     calls = 0
     for turn in range(1, MAX_CALLS + 1):
@@ -181,6 +182,10 @@ async def diagnose(
                     incident_id=ctx.incident_id,
                 )
                 refs[ref] = event.id
+                # A hypothesis may rest only on a tool that ran and answered. A failed call proves nothing, and what a
+                # notice claims is untrusted text, not an observation of the data (D-029).
+                if event.outcome == "ok" and tool_call.name != "read_notice_claims":
+                    evidence[ref] = event.id
                 messages.append(
                     {
                         "role": "tool",
@@ -202,7 +207,7 @@ async def diagnose(
             problem = validate_competing(out)
             if problem:
                 raise ValueError(problem)
-            diagnosis = _finish(out, ctx, refs)
+            diagnosis = _finish(out, ctx, evidence)
         except (ValidationError, ValueError) as error:
             if corrected or final_turn:
                 return DiagnosisResult(None, "invalid_ledger", calls)
