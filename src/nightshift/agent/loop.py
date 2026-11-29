@@ -448,10 +448,12 @@ class Agent:
             for key, h in (stored.get("hypotheses") or {}).items()
         }
         incident.tool_events = frozenset(stored.get("tool_events") or ())
+        self.executor.rebuild_stack(incident, list(stored.get("undos") or []))
         self._phase = "resume"
         result = self.executor.run_plan(plan, incident, resume=True)
         if plan.id.endswith("_publish"):
             if not result.ok:
+                self.executor.rollback_incident(incident, reason="the publish did not complete after the restart")
                 return self._respond_by_default(
                     incident, path, "the publish did not complete after the restart", code="publish_failed"
                 )

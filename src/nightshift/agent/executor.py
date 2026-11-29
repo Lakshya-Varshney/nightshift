@@ -126,6 +126,9 @@ class Executor:
     ) -> PolicyState:
         c = self.connection
         flags = dict(c.execute("SELECT name, value FROM control.flags").fetchall())
+        # `today` is the pipeline's own newest published day, the anchor the auditor uses for a closed day (D-029)
+        newest = c.execute("SELECT max(revenue_date) FROM prod.daily_revenue").fetchone()
+        newest_day = newest[0] if newest else None
         batches = dict(c.execute("SELECT batch_id, status FROM staging.batch_state").fetchall())
         findings = dict(c.execute("SELECT finding_id, batch_id FROM staging.findings").fetchall())
         unmapped: dict[str, frozenset[str]] = {}
@@ -169,7 +172,7 @@ class Executor:
             profile_matches=matches,
             open_incidents=open_incidents,
             used_keys=used,
-            today=self.clock().date(),
+            today=newest_day if newest_day is not None else self.clock().date(),
             plan_source=plan.source if plan is not None else "fast_path",
             hypotheses=dict(incident.hypotheses) if incident is not None else {},
             tool_events=incident.tool_events if incident is not None else frozenset(),
@@ -206,7 +209,11 @@ class Executor:
         resume state lives in `staging.incidents`, next to the idempotency keys that say which steps already ran."""
         if not incident.recorded:
             return
+        earlier = self.connection.execute(
+            "SELECT plan -> 'undos' FROM staging.incidents WHERE incident_id = %s", (incident.incident_id,)
+        ).fetchone()
         payload = {
+            "undos": (earlier[0] if earlier and earlier[0] else []),  # the undo of every step of every plan so far
             "plan": plan.model_dump(mode="json"),
             "root_causes": incident.root_causes,
             "hypotheses": {
@@ -219,6 +226,28 @@ class Executor:
             "UPDATE staging.incidents SET plan = %s::jsonb, plan_hash = %s WHERE incident_id = %s",
             (json.dumps(payload), plan.hash, incident.incident_id),
         )
+
+    def _remember_undo(self, incident: Incident, step: PlanStep, undo: UndoSpec) -> None:
+        """Keep the undo with the incident so a process that restarts can still roll the earlier steps back (D-029)."""
+        if not incident.recorded:
+            return
+        entry = {"step": step.model_dump(mode="json"), "undo": {"name": undo.name, "args": undo.args}}
+        self.connection.execute(
+            "UPDATE staging.incidents SET plan = jsonb_set(plan, '{undos}',"
+            " coalesce(plan -> 'undos', '[]'::jsonb) || %s::jsonb) WHERE incident_id = %s AND plan IS NOT NULL",
+            (json.dumps([entry]), incident.incident_id),
+        )
+
+    def rebuild_stack(self, incident: Incident, undos: list[dict[str, Any]]) -> None:
+        """After a restart: put back the undo of every step that ran, so a later failure can still undo it."""
+        for entry in undos:
+            step = PlanStep.model_validate(entry["step"])
+            if self._key_state(step.idempotency_key) != "done":
+                continue  # that step never finished (its transaction rolled back), so there is nothing to undo
+            ctx = ActionContext(
+                self.connection, incident.incident_id, step.idempotency_key, self.outbox_dir, self.clock
+            )
+            incident.stack.append(Executed(step, UndoSpec(entry["undo"]["name"], dict(entry["undo"]["args"])), ctx))
 
     def _key_state(self, key: str) -> str | None:
         row = self.connection.execute(
@@ -323,6 +352,7 @@ class Executor:
             ran.append(Executed(step, undo, ctx))
             if undo is not None:
                 self._journal("undo_registered", {"step_id": step.step_id, "undo": undo.name, "args": undo.args})
+                self._remember_undo(incident, step, undo)
                 self._emit(
                     incident, actor="executor", saw=f"undo for step {step.step_id} is ready before it runs",
                     decided=f"registered {undo.name}", tool="register_undo",

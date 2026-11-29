@@ -17,7 +17,7 @@ server looks up itself (`src/nightshift/agent/actions.py`, `REGISTRY`).
 | Guarantee | Where it is enforced | Test |
 | --- | --- | --- |
 | The agent cannot UPDATE, DELETE, TRUNCATE, DROP or ALTER `prod`. It can only call five `SECURITY DEFINER` functions. | `db/init/05_grants.sql` (grants); `db/init/07_actions.sql` (`prod.take_snapshot`, `prod.record_verification`, `prod.publish_batch`, `prod.restore_snapshot`, `prod.backfill_downstream`) | `tests/test_db_roles.py`, `tests/test_publish_sql.py` |
-| A publish needs a passing, unconsumed verification whose staging fingerprint still matches, and a snapshot. The agent cannot assert a pass: `prod.record_verification` recomputes grain, conservation and the fingerprint itself. | `db/init/07_actions.sql`, `prod.publish_batch` and `prod.record_verification` | `tests/test_publish_sql.py` |
+| A publish needs a passing, unconsumed verification whose staging fingerprint still matches, a snapshot, the kill switch off and automation on. `prod.record_verification` recomputes grain, conservation and the fingerprint from the receipt and staging rows it finds. **It cannot tell that a compromised agent process wrote those rows itself** (see the limits below): what it prevents is a fooled model or a buggy step asserting a pass. | `db/init/07_actions.sql`: `prod.publish_batch`, `prod.record_verification` | `tests/test_publish_sql.py`, `tests/test_review2_group_b.py` |
 | Every value is re-checked by the database with the same strict patterns as the parser before it reaches `prod`. | `db/init/07_actions.sql`, `prod.publish_batch` | `tests/test_publish_sql.py` |
 | The trace cannot be edited or truncated, by any role. | `db/init/03_control.sql`: triggers `trace_append_only`, `trace_no_truncate` (enabled `ALWAYS`), function `control.forbid_modification` | `tests/test_trace.py`, `tests/test_db_roles.py` |
 | The trace is hash-chained and mirrored to `traces/<run_id>.jsonl`; either copy shows tampering. | `src/nightshift/control/trace.py`: `check_chain`, `verify_run` (both copies), `verify_file` (file alone) | `tests/test_trace.py`, `tests/test_canonical.py` |
@@ -73,6 +73,20 @@ the statement. We have not measured that case separately.
 - **A compromised control host.** The control plane has its own role (`ns_control`) and no model key, so a fooled model cannot reach it. But
   anything that runs as `ns_control` can do what that role can: set flags, record approvals, run approved tier 3 actions, and rewrite the rows a
   tier 3 deletion names. We do not defend against an attacker who already owns that host.
+- **A compromised agent process can publish rows it fabricated.** The agent role writes `raw.file_receipts` and `staging` itself (it has
+  to, to land files), so the verification it asks the database to compute is over data it controls. The guarantees cover a fooled model,
+  a buggy step, and writes made outside the five `prod` functions. The revoke layer of the kill switch is what stops a compromised
+  process, and it can only stop one that someone notices. A second reviewer found this by calling the SQL functions directly as the
+  agent role; we do not fix it in code, because the only fix is to move the auditor and the verification out of the agent's process.
+- **The agent can forge a soak result.** `staging.soak_state` is agent-writable and not bound to the staging fingerprint (same reason).
+- **`statement_timeout` can be overridden inside a session** by the role it is set for. That is how PostgreSQL role settings work; the
+  bound that matters is the kill sequence, which terminates the session.
+- **`prod.restore_snapshot` is callable by the agent role** for a snapshot of its own (the undo path needs it). A snapshot that is not
+  `taken` is refused, but a fabricated one is not distinguishable from a real one for the same reason as above.
+- **Cumulative blast radius.** The 20% limit is per step. Two steps that each quarantine 15% stay tier 1 together. The scenario table does
+  not do this; a model-planned two-step repair could.
+- **A crash during a rollback** can leave a half-undone staging copy that a resumed run then sees as `done`. Resume covers a crash
+  during a repair, not during an undo.
 - **A wrong but allowed repair.** The gate checks evidence, tier, blast radius and budgets; it cannot know that a repair the data supports is not
   what the upstream team intended. That is why units, scale, currency and timezone have no action at all.
 - **Publishing the rest of a batch after quarantine.** When some rows are quarantined (at most 20%, otherwise tier 3), the remaining rows are

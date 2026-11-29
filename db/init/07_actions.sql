@@ -295,6 +295,14 @@ DECLARE
     v_q_rows  integer;
     v_q_sum   numeric;
 BEGIN
+    -- The switches are checked HERE as well as in the gate: a publish called straight from SQL by a process that ignores the
+    -- gate still stops when the kill switch is on or automation is off (D-029).
+    IF EXISTS (SELECT 1 FROM control.flags WHERE (name = 'kill_switch' AND value = 'on')) THEN
+        RAISE EXCEPTION 'publish refused: the kill switch is on';
+    END IF;
+    IF EXISTS (SELECT 1 FROM control.flags WHERE (name = 'automation' AND value = 'off')) THEN
+        RAISE EXCEPTION 'publish refused: automation is off';
+    END IF;
     SELECT status INTO v_state FROM staging.batch_state WHERE batch_id = p_batch_id FOR UPDATE;
     IF v_state IS DISTINCT FROM 'loaded' THEN
         RAISE EXCEPTION 'publish refused: batch % is %, not loaded', p_batch_id, coalesce(v_state, 'unknown');
@@ -424,6 +432,12 @@ DECLARE
 BEGIN
     IF p_table NOT IN ('daily_revenue', 'customer_ltv') THEN
         RAISE EXCEPTION 'backfill refused: % is not a downstream table', p_table;
+    END IF;
+    -- A closed day (more than 2 days before the newest published day, the same anchor the auditor uses) may be recomputed only
+    -- by the control plane, which runs it after a human approval. session_user is the login, not the function owner (D-029).
+    IF session_user NOT IN ('ns_control', 'ns_admin')
+       AND p_date < (SELECT max(revenue_date) FROM prod.daily_revenue) - 2 THEN
+        RAISE EXCEPTION 'backfill refused: % is a closed day; only the control plane, after an approval, may change it', p_date;
     END IF;
     v_id := 'snap_backfill_' || p_table || '_' || to_char(p_date, 'YYYYMMDD') || '_' ||
             (SELECT count(*) + 1 FROM prod.snapshots WHERE kind = 'backfill' AND table_name = p_table
