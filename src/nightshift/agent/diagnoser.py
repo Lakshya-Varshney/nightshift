@@ -229,9 +229,14 @@ async def diagnose(
     return DiagnosisResult(None, "diagnosis_budget", calls)
 
 
+def code_conflicts(ctx: DiagContext) -> list[dict[str, Any]]:
+    """Conflicts between notices, or between a notice and the data. Pure code over the claims and the findings: it needs no
+    model output, so a rejected generation cannot hide one."""
+    return claim_conflicts(ctx.claims) + _data_conflicts(ctx)
+
+
 def _finish(out: LedgerOut, ctx: DiagContext, refs: dict[str, str]) -> Diagnosis:
-    code_conflicts = claim_conflicts(ctx.claims) + _data_conflicts(ctx)
-    return build_diagnosis(out, refs, code_conflicts)
+    return build_diagnosis(out, refs, code_conflicts(ctx))
 
 
 def ledger_summary(diagnosis: Diagnosis, out: LedgerOut) -> dict[str, Any]:

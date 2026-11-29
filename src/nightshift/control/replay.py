@@ -331,6 +331,27 @@ def replay_run(connection: psycopg.Connection, run_id: str, traces_dir: Path | N
     return report
 
 
+def replay_file(path: Path, connection: psycopg.Connection | None = None) -> ReplayReport:
+    """Replay a run from its file copy alone (no database): a committed example, or a fresh clone with an empty database.
+
+    The gate, the diagnoser's ledger and the planner's plan are rebuilt exactly as in replay_run. The auditor's file-level
+    checks need the landed file's receipt, which only the database holds, so they are not re-run and the report says so."""
+    events, fault = read_file_events(path)
+    run_id = path.stem
+    if not events:
+        report = ReplayReport(run_id)
+        report.chain_ok, report.chain_fault = False, str(fault) if fault else "the file holds no events"
+        return report
+    report = replay_events(events, run_id, connection)
+    if fault is not None:
+        report.chain_ok, report.chain_fault = False, str(fault)
+    if connection is None:
+        report.notes.append(
+            "file only: the auditor's file-level checks need the database's receipts and were not re-run"
+        )
+    return report
+
+
 def open_read_only(conninfo: str) -> psycopg.Connection:
     """A connection that cannot write: replay changes nothing."""
     return psycopg.connect(conninfo, connect_timeout=5, autocommit=True, options="-c default_transaction_read_only=on")

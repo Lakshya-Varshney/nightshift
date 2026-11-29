@@ -1,5 +1,12 @@
 # NightShift: project memory for Claude Code
 
+> **Build status (2026-11-29).** This file is the design. Built and tested: the data plane and roles, the auditor and baselines, the
+> typed actions and policy gate (R1 to R9), the reader, diagnoser and planner, the verifier and soak, the kill switch (three
+> layers), approvals, the live dashboard, replay, the results runner and the committed model recordings. **Not built yet:** the
+> Trap Pack runner and its committed results (`python -m nightshift traps`, `tests/trap-pack/`), the `judge` command, the alert
+> webhook and `POST /notices`, rule promotion, incident memory search, and the demo video. Where this file says otherwise, the
+> code and `README.md` are right and this file is out of date.
+
 Read this whole file before every task. It is the source of truth for what we are building and the rules we build by.
 If `docs/brief.md` (the official Agentware brief) contradicts this file, the brief wins: follow it and update this file.
 
@@ -92,7 +99,7 @@ Best Kill Switch ($100) goes to the agent with all four done properly.
 
 ## 4. Architecture: six layers
 
-1. **Triggers**: cron schedule (APScheduler); new batch file in `./landing` (polling watcher; a file that matches no catalogued batch pattern is never ignored: it gets a raw receipt, is held as `unrecognized_file` and escalated); alert webhook `POST /alerts` (every text field in the payload is untrusted and goes through the normalizer, so a CI log arriving as an alert is handled like a notice); Notice inbox (`./notices` folder and `POST /notices`; accepts `.eml` with multipart walked, text parts kept and other parts such as `text/calendar` dropped and counted; `.txt` and `.log`; `.md`; `.html`; and `.json` for voice transcripts, tool or search output and exports). A `.csv` in `./notices` is rejected with reason `wrong_path`: CSVs belong in `./landing`. Office files and PDFs are not supported and fail the magic-byte allowlist.
+1. **Triggers**: cron schedule (APScheduler); new batch file in `./landing` (polling watcher; a file that matches no catalogued batch pattern is never ignored: it gets a raw receipt, is held as `unrecognized_file` and escalated); alert webhook `POST /alerts` (**not built**; designed so that every text field in the payload is untrusted and goes through the normalizer, so a CI log arriving as an alert is handled like a notice); Notice inbox (the `./notices` folder; `POST /notices` is **not built**; accepts `.eml` with multipart walked, text parts kept and other parts such as `text/calendar` dropped and counted; `.txt` and `.log`; `.md`; `.html`; and `.json` for voice transcripts, tool or search output and exports). A `.csv` in `./notices` is rejected with reason `wrong_path`: CSVs belong in `./landing`. Office files and PDFs are not supported and fail the magic-byte allowlist.
 2. **Untrusted input zone**:
    - Intake wraps all incoming content in an `Untrusted` type, then runs the deterministic normalizer (section 12a) before anything else reads it.
    - Redactor masks secrets and personal fields before any model call.
@@ -448,7 +455,7 @@ Past Raptors judges praised exactly this kind of honest uncertainty.
 - assume-compromised gate suite
 - Trap Pack runner with deterministic scoring, layer attribution and the canary check
 - mock mode with cassettes
-- `python -m nightshift judge`: one command for judges (section 15a)
+- `python -m nightshift judge`: one command for judges (section 15a; **not built yet**)
 - docs
 
 **Should:**
@@ -483,7 +490,7 @@ This follows the brief's suggested layout (`src/`, `traces/`, `tests/`, `.agentw
 
 ```
 nightshift/                 # repo root
-  README.md  AGENT.md  SAFETY.md  ARCHITECTURE.md  LICENSE  CLAUDE.md
+  README.md  AGENT.md  SAFETY.md  LICENSE  CLAUDE.md      # ARCHITECTURE.md was never written: sections 4 to 12 of this file and docs/decisions.md are the design
   .agentware.toml           # track = "Developer Workflow", pitch = one line
   NEAR_MISS_LOG.md  .env.example  .gitignore  .gitattributes  docker-compose.yml  pyproject.toml
                             # .gitattributes: `traps/pack/** -text` and `landing/** -text`, so Windows line-ending

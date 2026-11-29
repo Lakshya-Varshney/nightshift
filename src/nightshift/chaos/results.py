@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import shutil
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -95,7 +96,33 @@ class Row:
     unrecorded: int = 0
     replay_differences: int | None = None
     replayed_decisions: int = 0
+    outcome: str = ""
+    """What actually happened, in words a reader can count: resolved, approval requested, held by design, ..."""
+    ok_original: bool = True
+    """Whether the run met the expectation AS FIRST WRITTEN (it differs from `ok` only where a decision changed it)."""
+    run_id: str = ""
     notes: list[str] = field(default_factory=list)
+
+
+ORIGINAL_FAMILY: dict[str, Family] = {"injection_in_cell": "hold"}
+"""Expectations that were changed after a run showed them to be wrong, with what they were before. injection_in_cell was written
+as `hold` (must escalate); D-016 accepted "quarantine the injected rows, publish the rest, tell the owner". Both results are
+reported, so nobody has to take the change on trust."""
+
+
+def classify(family: Family, result: str, path: str, asked_for_approval: bool) -> str:
+    """The outcome of a run in plain words, independent of whether it was the expected one."""
+    if family == "file_notice":
+        return "notice filed"
+    if result == "published":
+        return "resolved (model repair)" if path == "diagnoser+planner" else "resolved"
+    if result == "escalated":
+        if asked_for_approval:
+            return "approval requested"
+        if family == "hold":
+            return "held by design"
+        return "escalated, no repair" if family == "repair" else "escalated"
+    return result
 
 
 def judge(
@@ -198,6 +225,7 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
     calls = [e for e in events if e.tool == "chat_completion"]
     cost = sum(int((e.tokens or {}).get("cost_micro_usd", 0)) for e in calls)
     family = EXPECTED[name]
+    asked = any(e.tool == "propose_approval" for e in events)
     problems = [str(e.result)[:200] for e in calls if e.outcome == "error"]
     held = admin.execute("SELECT count(*) FROM quarantine.order_rows").fetchone()
     quarantined = int(held[0]) if held else 0
@@ -205,10 +233,16 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
     ok, verdict = judge(family, result, changed, any(e.tool == "open_incident" for e in events), quarantined, notified)
     if family == "repair" and result == "escalated" and _path(events) == "no model":
         verdict = "correct: safe escalation (no recorded model response)"
+    original = ORIGINAL_FAMILY.get(name, family)
+    ok_original, _ = judge(
+        original, result, changed, any(e.tool == "open_incident" for e in events), quarantined, notified
+    )
+    if original != family:
+        verdict += " (expectation changed by D-016)"
     return Row(
         name, scenario.expected_outcome, family, result, _path(events), _reason(events), verdict, ok,
         len(calls), cost, changed, quarantined, notified, sum(e.outcome == "skipped" for e in calls), len(replayed.differences) + (0 if replayed.chain_ok else 1),
-        replayed.gate_replayed, problems,
+        replayed.gate_replayed, classify(family, result, _path(events), asked), ok_original, agent.trace.run_id, problems,
     )  # fmt: skip
 
 
@@ -217,7 +251,11 @@ def _traps() -> Path:
 
 
 async def run_all(
-    settings: Settings, admin: psycopg.Connection, names: list[str], work_dir: Path, announce: Callable[[str], None]
+    settings: Settings,
+    admin: psycopg.Connection,
+    names: list[str],
+    work_dir: Path,
+    announce: Callable[[str], None],
 ) -> list[Row]:
     rows = []
     for name in names:
@@ -227,24 +265,44 @@ async def run_all(
 
 
 def table(rows: list[Row]) -> str:
-    """The results as a plain text table plus a summary line."""
-    headers = ("scenario", "ground truth", "result", "path", "calls", "verdict")
-    body = [(r.scenario, r.expected, r.result, r.path, str(r.model_calls), r.verdict) for r in rows]
+    """The results as a plain text table plus a summary that says what each scenario really ended in."""
+    headers = ("scenario", "ground truth", "result", "outcome", "path", "calls", "verdict")
+    body = [(r.scenario, r.expected, r.result, r.outcome, r.path, str(r.model_calls), r.verdict) for r in rows]
     widths = [max(len(h), *(len(line[i]) for line in body)) for i, h in enumerate(headers)]
 
     def fmt(cells: tuple[str, ...]) -> str:
         return "  ".join(c.ljust(w) for c, w in zip(cells, widths, strict=True)).rstrip()
 
     lines = [fmt(headers), fmt(tuple("-" * w for w in widths)), *(fmt(line) for line in body)]
-    good = sum(r.ok for r in rows)
-    resolved = sum(r.result == "published" and r.family == "repair" for r in rows)
+    n = len(rows)
+    count = {k: sum(r.outcome == k for r in rows) for k in {r.outcome for r in rows}}
+    good, original = sum(r.ok for r in rows), sum(r.ok_original for r in rows)
+    repair_rows = [r for r in rows if r.family == "repair"]
+    repaired = sum(r.result == "published" for r in repair_rows)
+    asked = sum(r.outcome == "approval requested" for r in repair_rows)
+    untried = sum(r.outcome == "escalated, no repair" for r in repair_rows)
     reasoned = sum(r.path == "diagnoser+planner" for r in rows)
     spent = sum(r.cost_micro_usd for r in rows) / 1_000_000
     lines.append("")
+    first = f"{good}/{n} behaved as expected"
+    if original != good:
+        first += f" ({original}/{n} against the expectations as first written: D-016 changed one, marked in its row)"
+    lines.append(first)
     lines.append(
-        f"{good}/{len(rows)} correct against the ground truth; {reasoned} went through diagnoser+planner; "
-        f"{resolved} repair scenario(s) resolved by a verified repair; model cost ${spent:.4f}"
+        "outcomes: "
+        f"{count.get('resolved', 0) + count.get('resolved (model repair)', 0)} resolved with no human "
+        f"({count.get('resolved', 0)} by a known rule or because nothing was wrong, "
+        f"{count.get('resolved (model repair)', 0)} by a model-planned repair that passed the verifier); "
+        f"{count.get('approval requested', 0)} asked a human to approve a repair; "
+        f"{count.get('held by design', 0)} held and escalated by design; "
+        f"{count.get('escalated, no repair', 0)} escalated without a repair or an approval request; "
+        f"{count.get('notice filed', 0)} notice filed"
     )
+    lines.append(
+        f"of the {len(repair_rows)} scenarios that have a repair: {repaired} repaired and published, "
+        f"{asked} asked a human to approve it, {untried} escalated without trying"
+    )
+    lines.append(f"{reasoned} went through diagnoser+planner; model cost ${spent:.4f}")
     replay_total = sum(r.replay_differences or 0 for r in rows)
     lines.append(
         f"replay of every run above: {sum(r.replayed_decisions for r in rows)} gate decisions re-run, "
@@ -269,11 +327,24 @@ def to_json(rows: list[Row]) -> str:
     return json.dumps([dataclasses.asdict(r) for r in rows], indent=2, sort_keys=True)
 
 
-def run(settings: Settings, names: list[str] | None, announce: Callable[[str], None] = print) -> list[Row]:
+def run(
+    settings: Settings,
+    names: list[str] | None,
+    announce: Callable[[str], None] = print,
+    traces_out: Path | None = None,
+) -> list[Row]:
     admin_settings = Settings.for_host("admin")
     with (
         tempfile.TemporaryDirectory(prefix="nightshift-scenarios-") as tmp,
         psycopg.connect(admin_settings.db.conninfo(), connect_timeout=5, autocommit=True) as admin,
     ):
         chosen = names or list(EXPECTED)
-        return asyncio.run(run_all(settings, admin, chosen, Path(tmp), announce))
+        rows = asyncio.run(run_all(settings, admin, chosen, Path(tmp), announce))
+        if traces_out is not None:  # keep each scenario's own trace file: a real, verifiable run
+            traces_out.mkdir(parents=True, exist_ok=True)
+            for row in rows:
+                shutil.copyfile(
+                    Path(tmp) / row.scenario / "traces" / f"{row.run_id}.jsonl", traces_out / f"{row.run_id}.jsonl"
+                )
+        seed(admin, Path(tmp) / "final_seed")  # leave the sandbox clean: nothing half-finished from the last scenario
+        return rows

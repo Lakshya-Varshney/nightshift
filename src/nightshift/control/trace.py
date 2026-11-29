@@ -247,12 +247,19 @@ class VerifyReport:
     file_events: int
     database_events: int
     fault: Fault | None
+    file_only: bool = False
+    """True when only the file copy was checked: the database holds no copy of this run (a fresh clone, an example)."""
 
     @property
     def ok(self) -> bool:
         return self.fault is None
 
     def summary(self) -> str:
+        if self.fault is None and self.file_only:
+            return (
+                f"OK {self.run_id}: {self.file_events} events, hash chain intact (file only: the database has no copy of "
+                "this run, so the two copies were not compared)"
+            )
         if self.fault is None:
             return (
                 f"OK {self.run_id}: {self.database_events} events, hash chain intact in both copies, "
@@ -329,9 +336,47 @@ def read_database_events(connection: psycopg.Connection, run_id: str) -> tuple[l
     return events, None
 
 
-def verify_run(connection: psycopg.Connection, traces_dir: Path, run_id: str) -> VerifyReport:
+def verify_file(path: Path) -> VerifyReport:
+    """Check the hash chain from the file alone: every event's own hash, the canonical form, genesis and the links.
+
+    This is what a stranger with a fresh clone and an empty database can run on a committed trace."""
+    events, fault = read_file_events(path)
+    fault = fault or check_chain(events, path.stem, "file")
+    if fault is None and not events:
+        fault = Fault("file", None, "the file holds no events")
+    return VerifyReport(path.stem, len(events), 0, fault, file_only=True)
+
+
+def find_trace_file(traces_dir: Path, run_id: str) -> Path | None:
+    """<traces_dir>/<run_id>.jsonl, or the curated copy under <traces_dir>/examples/."""
+    for folder in (traces_dir, traces_dir / "examples"):
+        candidate = folder / f"{run_id}.jsonl"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def latest_run_id(connection: psycopg.Connection | None, traces_dir: Path) -> str | None:
+    """The newest run that did work (an agent run, not the control plane's or the seed's), from the database if it is there,
+    otherwise the newest trace file."""
+    if connection is not None:
+        row = connection.execute(
+            "SELECT run_id FROM control.trace WHERE actor NOT IN ('control', 'seed') ORDER BY ts DESC, seq DESC LIMIT 1"
+        ).fetchone()
+        if row:
+            return str(row[0])
+    files = [
+        p for folder in (traces_dir, traces_dir / "examples") if folder.is_dir() for p in folder.glob("run-*.jsonl")
+    ]
+    return max(files, key=lambda p: p.stat().st_mtime).stem if files else None
+
+
+def verify_run(
+    connection: psycopg.Connection, traces_dir: Path, run_id: str, file_path: Path | None = None
+) -> VerifyReport:
     """Check the hash chain of both copies and that they agree. Reports the first broken link."""
-    file_events, fault = read_file_events(trace_path(traces_dir, run_id))
+    path = file_path or find_trace_file(traces_dir, run_id) or trace_path(traces_dir, run_id)
+    file_events, fault = read_file_events(path)
     fault = fault or check_chain(file_events, run_id, "file")
     db_events, db_fault = read_database_events(connection, run_id)
     db_fault = db_fault or check_chain(db_events, run_id, "database")

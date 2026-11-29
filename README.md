@@ -44,14 +44,25 @@ docker compose logs -f agent                             # the agent container p
 `scenarios` prints one row per scenario, compares it with the chaos generator's ground truth, and ends with:
 
 ```
-25/25 correct against the ground truth; 12 went through diagnoser+planner; 2 repair scenario(s) resolved by a verified repair; model cost $0.0000
+25/25 behaved as expected (24/25 against the expectations as first written: D-016 changed one, marked in its row)
+outcomes: 8 resolved with no human (6 by a known rule or because nothing was wrong, 2 by a model-planned repair that passed the verifier); 2 asked a human to approve a repair; 13 held and escalated by design; 1 escalated without a repair or an approval request; 1 notice filed
+of the 5 scenarios that have a repair: 2 repaired and published, 2 asked a human to approve it, 1 escalated without trying
+12 went through diagnoser+planner; model cost $0.0000
 replay of every run above: 52 gate decisions re-run, 0 difference(s)
 ```
 
-In the last full run: 8 batches published (6 by a known rule or because nothing was wrong, 2 by a model-planned repair that
-passed the verifier), 16 held and escalated to a human, 1 notice filed with no incident. Most hard cases end in an escalation on
-purpose: unit changes, timezone shifts, stale re-uploads and injected text are decisions only a human may make, so the agent
-holds the batch and says why. The results table is saved in [results/scenarios.txt](results/scenarios.txt).
+"Behaved as expected" is not "fixed": most hard cases end in an escalation on purpose, because unit changes, timezone shifts, stale
+re-uploads and injected text are decisions only a human may make. The honest split is in the `outcome` column and the second line
+above. Two things to know about the counts:
+
+- **`injection_in_cell` changed its expectation.** It was written as "must escalate" and the first run published the clean rows after
+  quarantining the injected ones. We accepted that (D-016 in `docs/decisions.md`), because the injected rows never reach `prod`,
+  the rest is verified, and the table owner is told. The original expectation is kept in code (`ORIGINAL_FAMILY` in
+  `src/nightshift/chaos/results.py`) and both counts are shown.
+- **`null_customer_spike` escalated without trying a repair.** A large quarantine would have been tier 3 (an approval request); the
+  model judged it unrepairable instead. That is a planner weakness, not a feature, and it is on the list below.
+
+The table is saved in [results/scenarios.txt](results/scenarios.txt) (`python -m nightshift scoreboard` prints it).
 
 The recorded model responses in `src/nightshift/llm/cassettes/` are real Groq recordings (`gpt-oss-120b` and `gpt-oss-20b`), made by
 `python -m nightshift scenarios --record`. That needs your own key in `.env` as `NS_LLM_API_KEY` (comma-separate several keys) and
@@ -60,18 +71,25 @@ costs about $0.02 for the whole table. A request with no recording does not gues
 ## Inspect and control a run
 
 ```bash
-python -m nightshift verify-trace <run_id>               # hash chain intact; database and file copies agree
-python -m nightshift replay <run_id>                     # rebuild every decision from the trace: no model call, no write
+python -m nightshift verify-trace latest                 # hash chain intact; database and file copies agree
+python -m nightshift replay latest                       # rebuild every decision from the trace: no model call, no write
+python -m nightshift report latest                       # the incident report, built only from the trace
+python -m nightshift scoreboard                          # the last saved scenarios table
 python -m nightshift kill --reason "demo"                # stop everything (all three layers)
 python -m nightshift unkill --reason "checked, safe"     # resume; a reason is required and traced
 python -m nightshift approvals list                      # tier 3 actions waiting for a named human
 python -m nightshift breaker status                      # budgets, daily repair cap, circuit breaker
 ```
 
-The agent prints its trace run id when it starts (`docker compose logs agent | grep "trace run"`). Trace files are also in
-`./traces/<run_id>.jsonl`.
+`latest` means the newest run that did work; you can also pass a run id or the path of a `.jsonl` file. A trace file is also
+checked **without a database**, which is what a fresh clone can do: `python -m nightshift verify-trace
+traces/examples/<file>.jsonl`. Four real runs are committed in [traces/examples/](traces/examples/README.md). Runtime traces are not
+committed (every run writes one).
 
 ## Why it cannot drop your database (enforced in code, not in the prompt)
+
+The full list, with the function and the test behind every row, what was measured for the kill switch, and what the guardrails do
+**not** cover, is in [SAFETY.md](SAFETY.md). The short version:
 
 | Guarantee | Where it lives |
 | --- | --- |
@@ -94,7 +112,7 @@ building are in [NEAR_MISS_LOG.md](NEAR_MISS_LOG.md).
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q                                      # 1,157 tests, about 2 minutes, needs the database
+python -m pytest -q                                      # 1,175 tests, about 2 minutes, needs the database
 python -m pytest -m slow                                 # the literal 5 s and 10 s kill windows
 ruff check .
 ```
@@ -119,7 +137,10 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
   session regardless, and every action runs in one transaction so nothing partial is left behind.
 - **Mock mode is recorded, not live.** The live path exists and is tested against a fake server, but this repository's recordings
   are what mock mode replays. Run `--record` with your own key to see it live.
-- `traces/` holds many run logs from development; they are real, but they are not curated.
+- **`null_customer_spike` does not attempt the repair** (see above). A planner prompt change could fix it but changes every recorded
+  request, so it needs a full re-record; it is not done.
+- **One pipeline.** The sandbox is a single pipeline on purpose (one job done properly). Nothing here has been tried on a second one.
+- The alert webhook and `POST /notices` in the design are not built; notices arrive as files in `./notices`.
 
 ## Layout
 
@@ -127,7 +148,7 @@ tampered plan, concurrent dispatch), and a replay of every scenario run.
 src/nightshift/   agent/ (gate, actions, diagnoser, planner, verifier)   control/ (kill switch, approvals, dashboard, replay)
                   intake/ (normalizer, reader, redactor)   audit/   llm/ (client, cassettes)   chaos/ (scenarios, results)
 db/init/          roles, grants, schemas, SECURITY DEFINER functions, the append-only trigger
-tests/            about 1,150 tests        traps/ the official Trap Pack and our own        results/ the last scenario table
+tests/            about 1,175 tests        traps/ the official Trap Pack and our own        results/ the last scenario table
 docs/             the brief, decisions, research   AGENT.md models and modes   .agentware.toml track and pitch
 ```
 

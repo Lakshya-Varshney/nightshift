@@ -28,9 +28,9 @@ HEARTBEAT_MAX_AGE_SECONDS = 30.0
 # command -> (help text, what will provide it)
 STUBS: dict[str, tuple[str, str]] = {
     "traps": ("run the Trap Pack and score it by what changed", "the Trap Pack runner"),
-    "scoreboard": ("show scenario results", "the scoreboard"),
-    "report": ("write an incident report from a trace", "the incident report"),
 }
+
+SCOREBOARD_FILE = Path("results") / "scenarios.txt"
 
 
 def _configure_event_loop() -> None:
@@ -151,19 +151,78 @@ def settings_for(role: str) -> Settings:
     return Settings.from_env() if os.environ.get("NS_DB_USER") else Settings.for_host(_as_role(role))
 
 
+def _open_control(settings: Settings) -> psycopg.Connection | None:
+    """A control-role connection, or None when the database is not there (a fresh clone, no stack running)."""
+    try:
+        return psycopg.connect(settings.db.conninfo(), connect_timeout=3, autocommit=True)
+    except psycopg.OperationalError:
+        return None
+
+
+def _resolve_run(arg: str, connection: psycopg.Connection | None, traces_dir: Path) -> tuple[str | None, Path | None]:
+    """A run id, `latest`, or the path of a .jsonl file -> (run id, the file copy if it can be found)."""
+    from nightshift.control.trace import find_trace_file, latest_run_id
+
+    if arg.endswith(".jsonl") or Path(arg).is_file():
+        path = Path(arg)
+        return path.stem, path
+    run_id = latest_run_id(connection, traces_dir) if arg == "latest" else arg
+    return run_id, (find_trace_file(traces_dir, run_id) if run_id else None)
+
+
 def cmd_verify_trace(args: argparse.Namespace) -> int:
-    from nightshift.control.trace import verify_run
+    """Verify a run's hash chain. With the database it also checks that both copies agree; without it (or with --file-only)
+    it checks the file alone, which is all a fresh clone can do with a committed trace."""
+    from nightshift.control.trace import verify_file, verify_run
 
     settings = settings_for("control")
     traces_dir = Path(args.traces_dir) if args.traces_dir else settings.traces_dir
+    connection = None if args.file_only else _open_control(settings)
     try:
-        with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
-            report = verify_run(connection, traces_dir, args.run_id)
-    except psycopg.OperationalError as error:
-        print(f"FAIL  cannot read the database as {settings.db.user}: {str(error).strip()}", file=sys.stderr)
-        return 2
-    print(report.summary())
-    return 0 if report.ok else 1
+        run_id, path = _resolve_run(args.run_id, connection, traces_dir)
+        if run_id is None:
+            print(
+                "no trace to verify: there is no run in the database and no .jsonl file in the traces folder",
+                file=sys.stderr,
+            )
+            return 2
+        if connection is not None:
+            report = verify_run(connection, traces_dir, run_id, path)
+            missing_in_db = report.fault is not None and "no events for run" in report.fault.message
+            if not missing_in_db:
+                print(report.summary())
+                return 0 if report.ok else 1
+        if path is None:
+            print(
+                f"no file copy of {run_id} was found in {traces_dir} and the database has none either", file=sys.stderr
+            )
+            return 2
+        report = verify_file(path)
+        print(report.summary())
+        return 0 if report.ok else 1
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def _archive_leftovers(settings: Settings) -> None:
+    """A reset database no longer knows the files an earlier run landed, and a landed file is evidence, so a reset does not
+    delete them: it moves them into <folder>/archive/<time>/ and says so. That is also what lets the README's chaos command
+    be run again."""
+    from datetime import UTC, datetime
+
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    for folder in (settings.landing_dir, settings.notices_dir):
+        if not folder.is_dir():
+            continue
+        leftovers = [p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")]
+        if not leftovers:
+            continue
+        target = folder / "archive" / stamp
+        target.mkdir(parents=True, exist_ok=True)
+        for path in leftovers:
+            path.rename(target / path.name)
+        print(f"archived {len(leftovers)} leftover file(s) from {folder} into {target}")
 
 
 def cmd_seed(args: argparse.Namespace) -> int:
@@ -177,6 +236,7 @@ def cmd_seed(args: argparse.Namespace) -> int:
     try:
         with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
             result = seed(connection, traces_dir)
+        _archive_leftovers(settings)
     except psycopg.OperationalError as error:
         print(f"FAIL  cannot log in as {settings.db.user}: {str(error).strip()}", file=sys.stderr)
         return 2
@@ -313,15 +373,70 @@ def cmd_scenarios(args: argparse.Namespace) -> int:
     else:
         settings = dataclasses.replace(settings, llm_mode="mock")
     try:
-        rows = results.run(settings, names)
+        rows = results.run(settings, names, traces_out=Path(args.traces_out) if args.traces_out else None)
     except psycopg.OperationalError as error:
         print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
         return 2
     print()
-    print(results.table(rows))
+    table_text = results.table(rows)
+    print(table_text)
+    if args.save:
+        SCOREBOARD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SCOREBOARD_FILE.write_text(table_text + "\n", encoding="utf-8", newline="\n")
+        print(f"\nsaved to {SCOREBOARD_FILE} (`python -m nightshift scoreboard` shows it)")
     if args.json:
         Path(args.json).write_text(results.to_json(rows), encoding="utf-8", newline="\n")
     return 0 if all(r.ok for r in rows) else 1
+
+
+def cmd_scoreboard(_args: argparse.Namespace) -> int:
+    """Show the table the last `scenarios --save` wrote."""
+    if not SCOREBOARD_FILE.is_file():
+        print(
+            f"no scoreboard yet: run `python -m nightshift scenarios --save` (it writes {SCOREBOARD_FILE})",
+            file=sys.stderr,
+        )
+        return 2
+    print(SCOREBOARD_FILE.read_text(encoding="utf-8"), end="")
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    """Write the incident report(s) of a run, built only from its trace events: each sentence cites the events behind it."""
+    from nightshift.control.trace import read_database_events, read_file_events
+    from nightshift.report.incident_report import build_report, validate_report
+
+    settings = settings_for("control")
+    traces_dir = Path(args.traces_dir) if args.traces_dir else settings.traces_dir
+    connection = _open_control(settings)
+    try:
+        run_id, path = _resolve_run(args.run_id, connection, traces_dir)
+        if run_id is None:
+            print("no run to report on", file=sys.stderr)
+            return 2
+        events, fault = read_file_events(path) if path is not None else ([], None)
+        if (fault is not None or not events) and connection is not None:
+            events, fault = read_database_events(connection, run_id)
+    finally:
+        if connection is not None:
+            connection.close()
+    if not events or fault is not None:
+        print(f"cannot build a report for {run_id}: {fault or 'no events'}", file=sys.stderr)
+        return 2
+    incidents = list(dict.fromkeys(e.incident_id for e in events if e.incident_id))
+    if not incidents:
+        print(f"{run_id} opened no incident, so there is no incident report (it ran {len(events)} events)")
+        return 0
+    status = 0
+    for incident_id in incidents:
+        batch_ids = [e.args.get("batch_id") for e in events if e.incident_id == incident_id and e.args.get("batch_id")]
+        report = build_report(events, incident_id, batch_ids[0] if batch_ids else None)
+        problems = validate_report(report, events)
+        print(report.render())
+        if problems:
+            print(f"report problems: {'; '.join(problems)}", file=sys.stderr)
+            status = 1
+    return status
 
 
 def cmd_breaker(args: argparse.Namespace) -> int:
@@ -498,11 +613,27 @@ def cmd_replay(args: argparse.Namespace) -> int:
     settings = Settings.for_host("control") if not os.environ.get("NS_DB_USER") else Settings.from_env()
     traces_dir = Path(args.traces_dir) if args.traces_dir else settings.traces_dir
     try:
-        with replay.open_read_only(settings.db.conninfo()) as connection:
-            report = replay.replay_run(connection, args.run_id, traces_dir)
-    except psycopg.OperationalError as error:
-        print(f"FAIL  cannot reach the database: {str(error).strip()}", file=sys.stderr)
-        return 2
+        connection: psycopg.Connection | None = replay.open_read_only(settings.db.conninfo())
+    except psycopg.OperationalError:
+        connection = None  # no database here (a fresh clone): replay from the file copy
+    try:
+        run_id, path = _resolve_run(args.run_id, connection, traces_dir)
+        if run_id is None:
+            print("no run to replay: none in the database and no .jsonl file in the traces folder", file=sys.stderr)
+            return 2
+        explicit = args.run_id.endswith(".jsonl") or Path(args.run_id).is_file()
+        if explicit and path is not None:  # a file you name is the thing to replay, not the run's other copy
+            report = replay.replay_file(path, connection)
+        else:
+            report = replay.replay_run(connection, run_id, traces_dir) if connection is not None else None
+            if (report is None or report.events == 0) and path is not None:
+                report = replay.replay_file(path)
+        if report is None:
+            print(f"no events for {run_id} in the database and no file copy in {traces_dir}", file=sys.stderr)
+            return 2
+    finally:
+        if connection is not None:
+            connection.close()
     print(report.summary())
     if report.events == 0:
         return 2
@@ -541,8 +672,9 @@ def build_parser() -> argparse.ArgumentParser:
     secrets.set_defaults(func=cmd_check_secrets)
 
     verify = sub.add_parser("verify-trace", help="check a run's hash chain and that the database and file copies match")
-    verify.add_argument("run_id")
+    verify.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
     verify.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
+    verify.add_argument("--file-only", action="store_true", help="check the file copy alone, without the database")
     verify.set_defaults(func=cmd_verify_trace)
 
     seed_parser = sub.add_parser("seed", help="reset the sandbox and seed 14 days of clean history")
@@ -571,6 +703,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--record", action="store_true", help="call the live model and record cassettes (needs a key)"
     )
     scenarios.add_argument("--json", help="also write the rows to this file")
+    scenarios.add_argument("--save", action="store_true", help=f"write the table to {SCOREBOARD_FILE} for `scoreboard`")
+    scenarios.add_argument(
+        "--traces-out", help="keep each scenario's agent trace file in this folder (one <run_id>.jsonl each)"
+    )
     scenarios.set_defaults(func=cmd_scenarios)
 
     breaker = sub.add_parser("breaker", help="show budgets and the circuit breaker, or reset it (needs --reason)")
@@ -603,9 +739,17 @@ def build_parser() -> argparse.ArgumentParser:
     approvals_parser.set_defaults(func=cmd_approvals)
 
     replay_parser = sub.add_parser("replay", help="rebuild a run from its trace: no model calls, no writes")
-    replay_parser.add_argument("run_id")
+    replay_parser.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
     replay_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
     replay_parser.set_defaults(func=cmd_replay)
+
+    sub.add_parser("scoreboard", help="show the table the last `scenarios --save` wrote").set_defaults(
+        func=cmd_scoreboard
+    )
+    report_parser = sub.add_parser("report", help="write the incident report of a run, from its trace alone")
+    report_parser.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
+    report_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
+    report_parser.set_defaults(func=cmd_report)
 
     sub.add_parser("agent", help="run the agent service (used by docker compose)").set_defaults(func=cmd_agent)
     sub.add_parser("control", help="run the control-plane service (used by docker compose)").set_defaults(

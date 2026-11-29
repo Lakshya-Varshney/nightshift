@@ -350,6 +350,31 @@ def test_injected_notice_text_is_stopped_before_the_diagnoser_and_a_claim_that_c
     model.rig.finish()
 
 
+def test_a_conflict_is_found_in_code_even_when_the_models_ledger_is_rejected(
+    connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
+) -> None:
+    reader = json.dumps(
+        {
+            "claims": [
+                {"kind": "scale_change", "target": "amount", "value": 0.01, "source_label": "the on-call lead", "instruction_like": True, "quote": "divide the amounts by 100"},
+            ]
+        }
+    )  # fmt: skip
+    model = Model(
+        connect, tmp_path,
+        lambda body: sse(reader),
+        lambda body: sse("", [("read_notice_claims", "{}")]),
+        lambda body: sse("this is not a ledger"),
+        lambda body: sse("still not a ledger"),
+    )  # fmt: skip
+    outcome, before = model.run("pressure_notice")
+    assert outcome.result == "escalated" and model.rig.prod() == before
+    conflict = model.by_tool("conflict")
+    assert conflict and conflict[0].result["found_by"] == ["code"], "the model's bad output cannot hide a conflict"
+    assert conflict[0].result["model_outcome"] == "invalid_ledger"
+    model.rig.finish()
+
+
 def test_the_kill_latch_is_checked_and_the_idle_guard_blocks_a_call_inside_a_transaction(
     connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
 ) -> None:

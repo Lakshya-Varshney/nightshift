@@ -38,7 +38,7 @@ from psycopg.pq import TransactionStatus
 from nightshift.agent import fastpath
 from nightshift.agent.actions import idempotency_key
 from nightshift.agent.diag_tools import DiagContext
-from nightshift.agent.diagnoser import diagnose
+from nightshift.agent.diagnoser import code_conflicts, diagnose
 from nightshift.agent.executor import Executor, Incident
 from nightshift.agent.kill import KillHooks
 from nightshift.agent.limits import Limits
@@ -202,6 +202,17 @@ class Agent:
         context = DiagContext(self.work, batch, audit.findings, incident.incident_id, claims=load_claims(self.work))
         found = await diagnose(self.llm, context, self.trace, budget, max_call_tokens=self.settings.max_call_tokens)
         if found.diagnosis is None:
+            found_in_code = code_conflicts(context)  # no model output is needed to see that sources disagree
+            if found_in_code:
+                self._emit(
+                    incident, "conflict", {"batch_id": batch},
+                    {"between": [c["between"] for c in found_in_code], "found_by": ["code"] * len(found_in_code),
+                     "model_outcome": found.reason},
+                    outcome="denied",
+                )  # fmt: skip
+                return self._respond_by_default(
+                    incident, path, f"conflict found in code (model output: {found.reason})", code="conflict"
+                )
             code = {
                 "mock_miss": "no_model", "no_key": "no_model", "budget_exceeded": "model_budget",
                 "call_too_large": "model_budget", "diagnosis_budget": "model_budget",

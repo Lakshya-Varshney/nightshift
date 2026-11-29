@@ -18,7 +18,8 @@ dist/
 htmlcov/
 
 # Runtime data: Postgres volumes and the folders the agent watches or writes.
-# Only the .gitkeep placeholders are committed. traces/ is committed on purpose (real run logs).
+# Only the .gitkeep placeholders are committed. Runtime traces and reports are not (every run and every test writes them);
+# a small set of real, verifiable runs is kept on purpose in traces/examples/.
 pgdata/
 data/
 landing/*
@@ -37,3 +38,7 @@ Thumbs.db
 # Chaos ground truth: the answer key. Generated per injection, never committed, never in the agent image.
 chaos/ground_truth/*
 !chaos/ground_truth/.gitkeep
+
+traces/*
+!traces/.gitkeep
+!traces/examples/
