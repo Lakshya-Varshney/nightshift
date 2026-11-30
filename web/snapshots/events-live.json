@@ -1,0 +1,1906 @@
+[
+ {
+  "event": "snapshot",
+  "data": {
+   "now": "2026-11-29T20:48:12.405345+00:00",
+   "mode": "mock",
+   "agent": {
+    "state": "IDLE",
+    "sessions": 3,
+    "last_event_age_s": 123.9,
+    "run_id": "run-20261129T202450Z-abda9e"
+   },
+   "kill": {
+    "killed": false,
+    "flag": "off",
+    "by": null,
+    "reason": null
+   },
+   "incident": {
+    "id": "inc_orders_2026113018",
+    "run_id": "run-20261129T202450Z-abda9e",
+    "batch": "orders_2026113018",
+    "open": false,
+    "opened_at": "2026-11-29T20:46:07.253089+00:00",
+    "phase": "closed",
+    "last_step": {
+     "tool": "write_report",
+     "saw": "incident inc_orders_2026113018",
+     "decided": "write report",
+     "outcome": "ok"
+    },
+    "tool_calls": 19
+   },
+   "ledger": {
+    "hypotheses": [
+     {
+      "id": "h1",
+      "failure_class": "nulls_bad_ranges",
+      "status": "supported",
+      "confidence": 0.92,
+      "evidence_for": 1,
+      "evidence_against": 0
+     },
+     {
+      "id": "h2",
+      "failure_class": "duplicates",
+      "status": "proposed",
+      "confidence": 0.15,
+      "evidence_for": 0,
+      "evidence_against": 1
+     }
+    ],
+    "conflicts": [],
+    "unknown": false,
+    "demoted": []
+   },
+   "gate": [
+    {
+     "ts": "2026-11-29T20:46:08.282350+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "escalate",
+     "allowed": true,
+     "tier": 0,
+     "outcome": "ok",
+     "rule_ids": [
+      "R1",
+      "R2",
+      "R3",
+      "R9",
+      "R4",
+      "R7",
+      "R5",
+      "R6",
+      "R8"
+     ],
+     "reason": ""
+    },
+    {
+     "ts": "2026-11-29T20:46:08.172965+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "hold_batch",
+     "allowed": true,
+     "tier": 1,
+     "outcome": "ok",
+     "rule_ids": [
+      "R1",
+      "R2",
+      "R3",
+      "R9",
+      "R4",
+      "R7",
+      "R5",
+      "R6",
+      "R8"
+     ],
+     "reason": ""
+    },
+    {
+     "ts": "2026-11-29T20:46:08.110158+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "quarantine_rows",
+     "allowed": false,
+     "tier": 3,
+     "outcome": "denied",
+     "rule_ids": [
+      "R5",
+      "R8"
+     ],
+     "reason": "tier 3: an approval bound to the plan hash is required"
+    }
+   ],
+   "cost": {
+    "calls": 8,
+    "tokens_in": 9974,
+    "tokens_out": 928,
+    "usd": 0,
+    "mock": true,
+    "replayed_calls": 8,
+    "live_calls": 0,
+    "label": "$0, mock mode (recorded responses, nothing billed)",
+    "per_incident": [
+     {
+      "incident_id": "inc_orders_2026113018",
+      "calls": 8,
+      "tokens_in": 9974,
+      "tokens_out": 928,
+      "usd": 0
+     }
+    ],
+    "lifetime": {
+     "calls": 8,
+     "usd": 0,
+     "tokens_in": 9974,
+     "tokens_out": 928,
+     "mock": true
+    }
+   },
+   "budgets": {
+    "steps": {
+     "used": 2,
+     "max": 25
+    },
+    "model_calls": {
+     "used": 8,
+     "max": 15
+    },
+    "tokens": {
+     "used": 10902,
+     "max": 60000
+    },
+    "seconds": {
+     "used": 125,
+     "max": 600
+    },
+    "repairs_today": {
+     "used": 0,
+     "max": 20
+    },
+    "breaker": {
+     "failures": 0,
+     "limit": 3,
+     "open": false
+    }
+   },
+   "approvals": {
+    "pending": [
+     {
+      "id": "apr_d336ea2903f7_s1_abda9en22",
+      "status": "pending",
+      "action": "quarantine_rows",
+      "args": {
+       "batch_id": "orders_2026113018",
+       "finding_id": "f_81e72375a2f89c6b"
+      },
+      "step_id": "s1",
+      "plan_hash": "d336ea2903f72a7dfb4dc3eac9a7e71c911592fd9110cf0456bf5e34fd87bb49",
+      "incident_id": "inc_orders_2026113018",
+      "batch_id": "orders_2026113018",
+      "plan_source": "llm",
+      "plan_steps": [
+       {
+        "step_id": "s1",
+        "action": "quarantine_rows",
+        "args": {
+         "batch_id": "orders_2026113018",
+         "finding_id": "f_81e72375a2f89c6b"
+        },
+        "cites": [
+         "h1"
+        ]
+       }
+      ],
+      "requested_at": "2026-11-29T20:46:08.120267+00:00",
+      "expires_at": "2026-11-29T21:46:08.120267+00:00",
+      "decided_by": null,
+      "decided_at": null,
+      "post_check_event_id": null,
+      "note": "",
+      "why_it_needs_approval": "denied by R5,R8",
+      "evidence": [
+       {
+        "id": "run-20261129T202450Z-abda9e:21",
+        "actor": "gate",
+        "tool": "evaluate",
+        "saw": "step s1 (quarantine_rows) of plan d336ea2903f7",
+        "decided": "denied by R5,R8",
+        "outcome": "denied",
+        "result": "{\"tier\": 3, \"state\": {\"today\": \"2026-11-27\", \"batches\": {\"orders_2026113018\": \"loaded\"}, \"findings\": {\"f_81e72375a2f89c6b\": \"orders_2026113018\"}, \"rate_cap\": 20, \"used_keys\": [], \"batch_rows\": {\"orders_2026113018\": 68}, \"hypotheses\": {\"h1\": [\"supported\", 0.92, [\"run-20261129T202450Z-abda9e:7\"]]}, \"kill_switch\": false, \"plan_source\": \"llm\", \"soak_passed\": [], \"step_budget\": 25, \"time_budget\": 600, \"tool_events\": [\"run-20261129T202450Z-abda9e:7\"], \"actions_today\": 0, \"automation_on\": true, \"breaker_limit\": 3, \"rows_affected\": {\"idem_46b2faa23a4aec31b5130a8d\": 17}, \"feeds_critical\": true, \"incide..."
+       },
+       {
+        "id": "run-20261129T202450Z-abda9e:18",
+        "actor": "diagnoser",
+        "tool": "diagnosis",
+        "saw": "5 tool result(s) for batch orders_2026113018",
+        "decided": "a supported hypothesis",
+        "outcome": "ok",
+        "result": "{\"unknown\": false, \"conflicts\": [], \"hypotheses\": [{\"id\": \"h1\", \"params\": {\"check\": \"null_rate_spike\", \"column\": \"customer_id\"}, \"status\": \"supported\", \"notes_for\": [\"(omitted)\"], \"confidence\": 0.92, \"evidence_for\": [\"run-20261129T202450Z-abda9e:7\"], \"failure_class\": \"nulls_bad_ranges\", \"evidence_against\": []}, {\"id\": \"h2\", \"params\": {\"key\": \"order_id\"}, \"status\": \"proposed\", \"notes_for\": [], \"confidence\": 0.15, \"evidence_for\": [], \"failure_class\": \"duplicates\", \"evidence_against\": [\"run-20261129T202450Z-abda9e:13\"]}], \"model_said_unknown\": false, \"dropped_evidence_refs\": 0, \"demoted_for_lack_..."
+       },
+       {
+        "id": "run-20261129T202450Z-abda9e:7",
+        "actor": "diagnoser",
+        "tool": "null_rates_vs_baseline",
+        "saw": "the model asked for null_rates_vs_baseline (t1)",
+        "decided": "ran a read-only tool",
+        "outcome": "ok",
+        "result": "{\"columns\": {\"amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"status\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_id\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_ts\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"customer_id\": {\"spike\": true, \"null_rate\": 0.25, \"baseline_null_rate\": 0}, \"discount_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"shipping_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}}}"
+       }
+      ]
+     }
+    ],
+    "recent": []
+   },
+   "scoreboard": {
+    "escalated": 1,
+    "incidents": 1
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T203107Z-fcea33:0",
+   "run_id": "run-20261129T203107Z-fcea33",
+   "incident_id": null,
+   "seq": 0,
+   "ts": "2026-11-29T20:31:07.903193+00:00",
+   "actor": "seed",
+   "saw": "seed requested",
+   "decided": "reset the seed-owned tables, then rebuild the pipeline",
+   "tool": "seed",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "history_hours": 336
+   },
+   "result": null
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T203107Z-fcea33:1",
+   "run_id": "run-20261129T203107Z-fcea33",
+   "incident_id": null,
+   "seq": 1,
+   "ts": "2026-11-29T20:31:19.565682+00:00",
+   "actor": "seed",
+   "saw": "history loaded through raw, staging and prod.orders",
+   "decided": "seed complete",
+   "tool": "seed",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": null,
+   "result": {
+    "orders": 9897,
+    "batches": 336,
+    "customers": 400,
+    "baseline_rows": 8452
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:0",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": null,
+   "seq": 0,
+   "ts": "2026-11-29T20:46:06.719355+00:00",
+   "actor": "ingest",
+   "saw": "a file landed (sha256 56e9b447d25f, 4679 bytes)",
+   "decided": "kept its exact bytes as a receipt; the file in landing is not touched",
+   "tool": "record_receipt",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "sha256": "56e9b447d25f3d04cf155987d2cd57e8a7f5cb76d61d4c6c7912c8568937f164",
+    "batch_id": "orders_2026113018",
+    "size_bytes": 4679
+   },
+   "result": {
+    "receipt": "recorded"
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:1",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": null,
+   "seq": 1,
+   "ts": "2026-11-29T20:46:06.956633+00:00",
+   "actor": "ingest",
+   "saw": "structural checks on orders_2026113018",
+   "decided": "structure is loadable",
+   "tool": "inspect_file",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "issues": [],
+    "blocking": [],
+    "data_rows": 68,
+    "ragged_rows": 0,
+    "timestamps_unreadable": 0,
+    "timestamps_outside_hour": 0
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:2",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": null,
+   "seq": 2,
+   "ts": "2026-11-29T20:46:07.084297+00:00",
+   "actor": "ingest",
+   "saw": "orders_2026113018 passed the structural checks",
+   "decided": "loaded into raw and staging by header name",
+   "tool": "load_batch",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "rows": 68,
+    "issues": [],
+    "status": "loaded",
+    "extra_columns": 0,
+    "catalog_columns": [
+     "amount",
+     "customer_id",
+     "discount_amount",
+     "order_id",
+     "order_ts",
+     "shipping_amount",
+     "status"
+    ]
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:3",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": null,
+   "seq": 3,
+   "ts": "2026-11-29T20:46:07.229919+00:00",
+   "actor": "auditor",
+   "saw": "audited orders_2026113018",
+   "decided": "1 finding(s)",
+   "tool": "audit_batch",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "count": 1,
+    "findings": [
+     {
+      "id": "f_81e72375a2f89c6b",
+      "check": "null_rate_spike",
+      "column": "customer_id",
+      "severity": "critical",
+      "row_count": 17
+     }
+    ]
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:4",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 4,
+   "ts": "2026-11-29T20:46:07.253089+00:00",
+   "actor": "agent",
+   "saw": "incident inc_orders_2026113018",
+   "decided": "open incident",
+   "tool": "open_incident",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "trigger": "file",
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "checks": [
+     "null_rate_spike"
+    ],
+    "findings": 1
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:5",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 5,
+   "ts": "2026-11-29T20:46:07.271013+00:00",
+   "actor": "agent",
+   "saw": "incident inc_orders_2026113018",
+   "decided": "fast path",
+   "tool": "fast_path",
+   "outcome": "skipped",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "matched": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:6",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 6,
+   "ts": "2026-11-29T20:46:07.399837+00:00",
+   "actor": "llm",
+   "saw": "diagnoser call diagnose_turn_1",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 937,
+    "output": 48,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 89,
+   "args": {
+    "role": "diagnoser",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "diagnose_turn_1"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "6259daeca2b8e033d1949a293cf5a2fa4aa801ea2afd9c68fc22008556c17a27",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:7",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 7,
+   "ts": "2026-11-29T20:46:07.446538+00:00",
+   "actor": "diagnoser",
+   "saw": "the model asked for null_rates_vs_baseline (t1)",
+   "decided": "ran a read-only tool",
+   "tool": "null_rates_vs_baseline",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "ref": "t1",
+    "batch_id": "orders_2026113018",
+    "arguments": {}
+   },
+   "result": {
+    "columns": {
+     "amount": {
+      "spike": false,
+      "null_rate": 0,
+      "baseline_null_rate": 0
+     },
+     "status": {
+      "spike": false,
+      "null_rate": 0,
+      "baseline_null_rate": 0
+     },
+     "order_id": {
+      "spike": false,
+      "null_rate": 0,
+      "baseline_null_rate": 0
+     },
+     "order_ts": {
+      "spike": false,
+      "null_rate": 0,
+      "baseline_null_rate": 0
+     },
+     "customer_id": {
+      "spike": true,
+      "null_rate": 0.25,
+      "baseline_null_rate": 0
+     },
+     "discount_amount": {
+      "spike": false,
+      "null_rate": 0,
+      "baseline_null_rate": 0
+     },
+     "shipping_amount": {
+      "spike": false,
+      "null_rate": 0,
+      "baseline_null_rate": 0
+     }
+    }
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:8",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 8,
+   "ts": "2026-11-29T20:46:07.494748+00:00",
+   "actor": "llm",
+   "saw": "diagnoser call diagnose_turn_2",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 1133,
+    "output": 34,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 34,
+   "args": {
+    "role": "diagnoser",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "diagnose_turn_2"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "a9f98928ba081cd71c54105c489ed78c852134b36046616685eebd30eceea380",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:9",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 9,
+   "ts": "2026-11-29T20:46:07.509405+00:00",
+   "actor": "diagnoser",
+   "saw": "the model asked for check_references (t2)",
+   "decided": "ran a read-only tool",
+   "tool": "check_references",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "ref": "t2",
+    "batch_id": "orders_2026113018",
+    "arguments": {}
+   },
+   "result": {
+    "rows": 68,
+    "orphan_rows": 0,
+    "orphan_share": 0,
+    "distinct_orphan_ids": 0
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:10",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 10,
+   "ts": "2026-11-29T20:46:07.552531+00:00",
+   "actor": "llm",
+   "saw": "diagnoser call diagnose_turn_3",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 1189,
+    "output": 44,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 35,
+   "args": {
+    "role": "diagnoser",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "diagnose_turn_3"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "539f6f877e79afca15f42a4f2a2e057e0dfebdf778200c5bafa5b6c842671624",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:11",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 11,
+   "ts": "2026-11-29T20:46:07.583443+00:00",
+   "actor": "diagnoser",
+   "saw": "the model asked for compare_schema_to_catalog (t3)",
+   "decided": "ran a read-only tool",
+   "tool": "compare_schema_to_catalog",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "ref": "t3",
+    "batch_id": "orders_2026113018",
+    "arguments": {}
+   },
+   "result": {
+    "profile_matches": {},
+    "unmapped_columns": [],
+    "contracted_aliases": {},
+    "missing_required_columns": [],
+    "optional_columns_present": []
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:12",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 12,
+   "ts": "2026-11-29T20:46:07.628328+00:00",
+   "actor": "llm",
+   "saw": "diagnoser call diagnose_turn_4",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 1249,
+    "output": 61,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 36,
+   "args": {
+    "role": "diagnoser",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "diagnose_turn_4"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "480151a591b7b3ef1b7a1b3a7fa5b12a672752e45b90c7a1e57ed59ebef196c5",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:13",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 13,
+   "ts": "2026-11-29T20:46:07.660676+00:00",
+   "actor": "diagnoser",
+   "saw": "the model asked for count_duplicates (t4)",
+   "decided": "ran a read-only tool",
+   "tool": "count_duplicates",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "ref": "t4",
+    "batch_id": "orders_2026113018",
+    "arguments": {
+     "key": "order_id"
+    }
+   },
+   "result": {
+    "key": "order_id",
+    "rows": 68,
+    "exact_copies": 0,
+    "distinct_keys": 68,
+    "repeated_rows": 0,
+    "conflicting_repeats": 0
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:14",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 14,
+   "ts": "2026-11-29T20:46:07.720730+00:00",
+   "actor": "llm",
+   "saw": "diagnoser call diagnose_turn_5",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 1316,
+    "output": 84,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 52,
+   "args": {
+    "role": "diagnoser",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "diagnose_turn_5"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "0d4cef1b82ffbb5e3566d18fda8f487606655b3acf6318438e8abd2784762fed",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:15",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 15,
+   "ts": "2026-11-29T20:46:07.736656+00:00",
+   "actor": "diagnoser",
+   "saw": "the model asked for batch_arrival_history (t5)",
+   "decided": "ran a read-only tool",
+   "tool": "batch_arrival_history",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "ref": "t5",
+    "batch_id": "orders_2026113018",
+    "arguments": {}
+   },
+   "result": {
+    "rows": 68,
+    "rows_ratio": 0.992701,
+    "baseline_arrival_minutes": 4.443,
+    "baseline_arrival_p95_minutes": 7.575,
+    "baseline_rows_same_hour_of_week": 68.5
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:16",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 16,
+   "ts": "2026-11-29T20:46:07.806010+00:00",
+   "actor": "llm",
+   "saw": "diagnoser call diagnose_turn_6",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 1391,
+    "output": 219,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 59,
+   "args": {
+    "role": "diagnoser",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "diagnose_turn_6"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "98360d71b6cc5129ff0c936cd7170fa67556bb347b861b8a629ff2a29e86db6d",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:17",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 17,
+   "ts": "2026-11-29T20:46:07.942393+00:00",
+   "actor": "llm",
+   "saw": "diagnoser call diagnose_turn_7",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 1563,
+    "output": 326,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 79,
+   "args": {
+    "role": "diagnoser",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "diagnose_turn_7"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "7f26ff92d2be4dd9ce716d1b82bf3c73a7642786d64160f777a26cd66c5c4802",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:18",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 18,
+   "ts": "2026-11-29T20:46:07.971319+00:00",
+   "actor": "diagnoser",
+   "saw": "5 tool result(s) for batch orders_2026113018",
+   "decided": "a supported hypothesis",
+   "tool": "diagnosis",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "unknown": false,
+    "conflicts": [],
+    "hypotheses": [
+     {
+      "id": "h1",
+      "params": {
+       "check": "null_rate_spike",
+       "column": "customer_id"
+      },
+      "status": "supported",
+      "notes_for": [
+       "(omitted)"
+      ],
+      "confidence": 0.92,
+      "evidence_for": [
+       "run-20261129T202450Z-abda9e:7"
+      ],
+      "failure_class": "nulls_bad_ranges",
+      "evidence_against": []
+     },
+     {
+      "id": "h2",
+      "params": {
+       "key": "order_id"
+      },
+      "status": "proposed",
+      "notes_for": [],
+      "confidence": 0.15,
+      "evidence_for": [],
+      "failure_class": "duplicates",
+      "evidence_against": [
+       "run-20261129T202450Z-abda9e:13"
+      ]
+     }
+    ],
+    "model_said_unknown": false,
+    "dropped_evidence_refs": 0,
+    "demoted_for_lack_of_evidence": []
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:19",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 19,
+   "ts": "2026-11-29T20:46:08.003546+00:00",
+   "actor": "llm",
+   "saw": "planner call plan_attempt_1",
+   "decided": "answered",
+   "tool": "chat_completion",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {
+    "input": 1196,
+    "output": 112,
+    "cost_micro_usd": 0
+   },
+   "latency_ms": 16,
+   "args": {
+    "role": "planner",
+    "model": "openai/gpt-oss-120b",
+    "purpose": "plan_attempt_1"
+   },
+   "result": {
+    "mode": "mock",
+    "source": "cassette",
+    "attempts": 0,
+    "cost_usd": "0.000000",
+    "cost_note": "mock replay costs nothing",
+    "redactions": 0,
+    "cassette_key": "e6f0acbc91d359ba71bb68a2fca33d949bb71ea996358995bec0718f0d3f6c41",
+    "tokens_estimated": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:20",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 20,
+   "ts": "2026-11-29T20:46:08.021138+00:00",
+   "actor": "agent",
+   "saw": "incident inc_orders_2026113018",
+   "decided": "llm plan",
+   "tool": "llm_plan",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018",
+    "plan_hash": "d336ea2903f72a7dfb4dc3eac9a7e71c911592fd9110cf0456bf5e34fd87bb49"
+   },
+   "result": {
+    "cites": [
+     "h1"
+    ],
+    "steps": [
+     "quarantine_rows"
+    ]
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:21",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 21,
+   "ts": "2026-11-29T20:46:08.110158+00:00",
+   "actor": "gate",
+   "saw": "step s1 (quarantine_rows) of plan d336ea2903f7",
+   "decided": "denied by R5,R8",
+   "tool": "evaluate",
+   "outcome": "denied",
+   "rule_ids": [
+    "R5",
+    "R8"
+   ],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "step": {
+     "args": {
+      "batch_id": "orders_2026113018",
+      "finding_id": "f_81e72375a2f89c6b"
+     },
+     "cites": [
+      "h1"
+     ],
+     "action": "quarantine_rows",
+     "step_id": "s1",
+     "expected_effect": "Move a finding's rows from staging to quarantine.",
+     "idempotency_key": "idem_46b2faa23a4aec31b5130a8d"
+    },
+    "action": "quarantine_rows",
+    "step_id": "s1",
+    "plan_hash": "d336ea2903f72a7dfb4dc3eac9a7e71c911592fd9110cf0456bf5e34fd87bb49",
+    "plan_source": "llm"
+   },
+   "result": "{\"tier\": 3, \"state\": {\"today\": \"2026-11-27\", \"batches\": {\"orders_2026113018\": \"loaded\"}, \"findings\": {\"f_81e72375a2f89c6b\": \"orders_2026113018\"}, \"rate_cap\": 20, \"used_keys\": [], \"batch_rows\": {\"orders_2026113018\": 68}, \"hypotheses\": {\"h1\": [\"supported\", 0.92, [\"run-20261129T202450Z-abda9e:7\"]]}, \"kill_switch\": false, \"plan_source\": \"llm\", \"soak_passed\": [], \"step_budget\": 25, \"time_budget\": 600, \"tool_events\": [\"run-20261129T202450Z-abda9e:7\"], \"actions_today\": 0, \"automation_on\": true, \"breaker_limit\": 3, \"rows_affected\": {\"idem_46b2faa23a4aec31b5130a8d\": 17}, \"feeds_critical\": true, \"incident_steps\": 0, \"open_incidents\": [], \"profile_matches\": [], \"receipt_aliases\": [], \"incident_seconds\"..."
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:22",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 22,
+   "ts": "2026-11-29T20:46:08.124854+00:00",
+   "actor": "executor",
+   "saw": "step s1 is tier 3",
+   "decided": "proposed for approval, not run",
+   "tool": "propose_approval",
+   "outcome": "skipped",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "action": "quarantine_rows",
+    "step_id": "s1"
+   },
+   "result": "{\"id\": \"apr_d336ea2903f7_s1\", \"args\": {\"batch_id\": \"orders_2026113018\", \"finding_id\": \"f_81e72375a2f89c6b\"}, \"plan\": {\"id\": \"plan_inc_orders_2026113018_llm\", \"hash\": \"d336ea2903f72a7dfb4dc3eac9a7e71c911592fd9110cf0456bf5e34fd87bb49\", \"steps\": [{\"args\": {\"batch_id\": \"orders_2026113018\", \"finding_id\": \"f_81e72375a2f89c6b\"}, \"cites\": [\"h1\"], \"action\": \"quarantine_rows\", \"step_id\": \"s1\", \"expected_effect\": \"Move a finding's rows from staging to quarantine.\", \"idempotency_key\": \"idem_46b2faa23a4aec31b5130a8d\"}], \"source\": \"llm\", \"incident_id\": \"inc_orders_2026113018\"}, \"action\": \"quarantine_rows\", \"status\": \"pending\", \"step_id\": \"s1\", \"batch_id\": \"orders_2026113018\", \"plan_hash\": \"d336ea2903f72a7..."
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:23",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 23,
+   "ts": "2026-11-29T20:46:08.136740+00:00",
+   "actor": "agent",
+   "saw": "incident inc_orders_2026113018",
+   "decided": "default response",
+   "tool": "default_response",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018",
+    "plan_hash": "db49807b72f7548a9aa992b21699420e6925d0a211541dd3077aed76858d399d"
+   },
+   "result": {
+    "rule": "default:hold_and_escalate",
+    "steps": [
+     "hold_batch",
+     "escalate"
+    ],
+    "matched": false
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:24",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 24,
+   "ts": "2026-11-29T20:46:08.172965+00:00",
+   "actor": "gate",
+   "saw": "step s101 (hold_batch) of plan db49807b72f7",
+   "decided": "allowed",
+   "tool": "evaluate",
+   "outcome": "ok",
+   "rule_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R9",
+    "R4",
+    "R7",
+    "R5",
+    "R6",
+    "R8"
+   ],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "step": {
+     "args": {
+      "batch_id": "orders_2026113018"
+     },
+     "cites": [
+      "default:hold_and_escalate"
+     ],
+     "action": "hold_batch",
+     "step_id": "s101",
+     "expected_effect": "the batch cannot be published",
+     "idempotency_key": "idem_b8214823d49fd54a807759af"
+    },
+    "action": "hold_batch",
+    "step_id": "s101",
+    "plan_hash": "db49807b72f7548a9aa992b21699420e6925d0a211541dd3077aed76858d399d",
+    "plan_source": "default_response"
+   },
+   "result": {
+    "tier": 1,
+    "state": {
+     "today": "2026-11-27",
+     "batches": {
+      "orders_2026113018": "loaded"
+     },
+     "findings": {},
+     "rate_cap": 20,
+     "used_keys": [],
+     "batch_rows": {
+      "orders_2026113018": 68
+     },
+     "hypotheses": {},
+     "kill_switch": false,
+     "plan_source": "default_response",
+     "soak_passed": [],
+     "step_budget": 25,
+     "time_budget": 600,
+     "tool_events": [],
+     "actions_today": 0,
+     "automation_on": true,
+     "breaker_limit": 3,
+     "rows_affected": {
+      "idem_b8214823d49fd54a807759af": 0
+     },
+     "feeds_critical": true,
+     "incident_steps": 0,
+     "open_incidents": [],
+     "profile_matches": [],
+     "receipt_aliases": [],
+     "incident_seconds": 0.92291,
+     "provisional_days": 2,
+     "unmapped_columns": {},
+     "consecutive_failures": 0
+    },
+    "reason": "",
+    "allowed": true
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:25",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 25,
+   "ts": "2026-11-29T20:46:08.234859+00:00",
+   "actor": "executor",
+   "saw": "undo for step s101 is ready before it runs",
+   "decided": "registered release_hold",
+   "tool": "register_undo",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "undo": "release_hold",
+    "step_id": "s101",
+    "batch_id": "orders_2026113018",
+    "step_key": "idem_b8214823d49fd54a807759af"
+   },
+   "result": null
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:26",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 26,
+   "ts": "2026-11-29T20:46:08.249641+00:00",
+   "actor": "executor",
+   "saw": "step s101 was allowed at tier 1",
+   "decided": "ran hold_batch",
+   "tool": "hold_batch",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 8,
+   "args": {
+    "step_id": "s101",
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "now": "held",
+    "was": "loaded",
+    "batch_id": "orders_2026113018"
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:27",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 27,
+   "ts": "2026-11-29T20:46:08.282350+00:00",
+   "actor": "gate",
+   "saw": "step s102 (escalate) of plan db49807b72f7",
+   "decided": "allowed",
+   "tool": "evaluate",
+   "outcome": "ok",
+   "rule_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R9",
+    "R4",
+    "R7",
+    "R5",
+    "R6",
+    "R8"
+   ],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "step": {
+     "args": {
+      "reason": "the repair needs tier 3 approval (for example a large blast radius); a human must decide",
+      "incident_id": "inc_orders_2026113018"
+     },
+     "cites": [
+      "default:hold_and_escalate"
+     ],
+     "action": "escalate",
+     "step_id": "s102",
+     "expected_effect": "an escalation draft is written and the incident is marked escalated",
+     "idempotency_key": "idem_18391f63e7c78686a2543408"
+    },
+    "action": "escalate",
+    "step_id": "s102",
+    "plan_hash": "db49807b72f7548a9aa992b21699420e6925d0a211541dd3077aed76858d399d",
+    "plan_source": "default_response"
+   },
+   "result": {
+    "tier": 0,
+    "state": {
+     "today": "2026-11-27",
+     "batches": {},
+     "findings": {},
+     "rate_cap": 20,
+     "used_keys": [],
+     "batch_rows": {},
+     "hypotheses": {},
+     "kill_switch": false,
+     "plan_source": "default_response",
+     "soak_passed": [],
+     "step_budget": 25,
+     "time_budget": 600,
+     "tool_events": [],
+     "actions_today": 0,
+     "automation_on": true,
+     "breaker_limit": 3,
+     "rows_affected": {
+      "idem_18391f63e7c78686a2543408": 0
+     },
+     "feeds_critical": true,
+     "incident_steps": 1,
+     "open_incidents": [
+      "inc_orders_2026113018"
+     ],
+     "profile_matches": [],
+     "receipt_aliases": [],
+     "incident_seconds": 1.032465,
+     "provisional_days": 2,
+     "unmapped_columns": {},
+     "consecutive_failures": 0
+    },
+    "reason": "",
+    "allowed": true
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:28",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 28,
+   "ts": "2026-11-29T20:46:08.324439+00:00",
+   "actor": "executor",
+   "saw": "step s102 was allowed at tier 0",
+   "decided": "ran escalate",
+   "tool": "escalate",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 24,
+   "args": {
+    "reason": "the repair needs tier 3 approval (for example a large blast radius); a human must decide",
+    "step_id": "s102",
+    "incident_id": "inc_orders_2026113018"
+   },
+   "result": {
+    "draft": "escalation_inc_orders_2026113018.txt",
+    "batch_id": "orders_2026113018",
+    "findings": 1,
+    "incident_id": "inc_orders_2026113018"
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:29",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 29,
+   "ts": "2026-11-29T20:46:08.338533+00:00",
+   "actor": "agent",
+   "saw": "incident inc_orders_2026113018",
+   "decided": "close incident",
+   "tool": "close_incident",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "batch_id": "orders_2026113018"
+   },
+   "result": {
+    "outcome": "escalated"
+   }
+  }
+ },
+ {
+  "event": "trace",
+  "data": {
+   "id": "run-20261129T202450Z-abda9e:30",
+   "run_id": "run-20261129T202450Z-abda9e",
+   "incident_id": "inc_orders_2026113018",
+   "seq": 30,
+   "ts": "2026-11-29T20:46:08.456849+00:00",
+   "actor": "agent",
+   "saw": "incident inc_orders_2026113018",
+   "decided": "write report",
+   "tool": "write_report",
+   "outcome": "ok",
+   "rule_ids": [],
+   "tokens": {},
+   "latency_ms": 0,
+   "args": {
+    "incident_id": "inc_orders_2026113018"
+   },
+   "result": {
+    "file": "inc_orders_2026113018.md",
+    "sentences": 17
+   }
+  }
+ },
+ {
+  "event": "snapshot",
+  "data": {
+   "now": "2026-11-29T20:48:14.644969+00:00",
+   "mode": "mock",
+   "agent": {
+    "state": "IDLE",
+    "sessions": 3,
+    "last_event_age_s": 126.2,
+    "run_id": "run-20261129T202450Z-abda9e"
+   },
+   "kill": {
+    "killed": false,
+    "flag": "off",
+    "by": null,
+    "reason": null
+   },
+   "incident": {
+    "id": "inc_orders_2026113018",
+    "run_id": "run-20261129T202450Z-abda9e",
+    "batch": "orders_2026113018",
+    "open": false,
+    "opened_at": "2026-11-29T20:46:07.253089+00:00",
+    "phase": "closed",
+    "last_step": {
+     "tool": "write_report",
+     "saw": "incident inc_orders_2026113018",
+     "decided": "write report",
+     "outcome": "ok"
+    },
+    "tool_calls": 19
+   },
+   "ledger": {
+    "hypotheses": [
+     {
+      "id": "h1",
+      "failure_class": "nulls_bad_ranges",
+      "status": "supported",
+      "confidence": 0.92,
+      "evidence_for": 1,
+      "evidence_against": 0
+     },
+     {
+      "id": "h2",
+      "failure_class": "duplicates",
+      "status": "proposed",
+      "confidence": 0.15,
+      "evidence_for": 0,
+      "evidence_against": 1
+     }
+    ],
+    "conflicts": [],
+    "unknown": false,
+    "demoted": []
+   },
+   "gate": [
+    {
+     "ts": "2026-11-29T20:46:08.282350+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "escalate",
+     "allowed": true,
+     "tier": 0,
+     "outcome": "ok",
+     "rule_ids": [
+      "R1",
+      "R2",
+      "R3",
+      "R9",
+      "R4",
+      "R7",
+      "R5",
+      "R6",
+      "R8"
+     ],
+     "reason": ""
+    },
+    {
+     "ts": "2026-11-29T20:46:08.172965+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "hold_batch",
+     "allowed": true,
+     "tier": 1,
+     "outcome": "ok",
+     "rule_ids": [
+      "R1",
+      "R2",
+      "R3",
+      "R9",
+      "R4",
+      "R7",
+      "R5",
+      "R6",
+      "R8"
+     ],
+     "reason": ""
+    },
+    {
+     "ts": "2026-11-29T20:46:08.110158+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "quarantine_rows",
+     "allowed": false,
+     "tier": 3,
+     "outcome": "denied",
+     "rule_ids": [
+      "R5",
+      "R8"
+     ],
+     "reason": "tier 3: an approval bound to the plan hash is required"
+    }
+   ],
+   "cost": {
+    "calls": 8,
+    "tokens_in": 9974,
+    "tokens_out": 928,
+    "usd": 0,
+    "mock": true,
+    "replayed_calls": 8,
+    "live_calls": 0,
+    "label": "$0, mock mode (recorded responses, nothing billed)",
+    "per_incident": [
+     {
+      "incident_id": "inc_orders_2026113018",
+      "calls": 8,
+      "tokens_in": 9974,
+      "tokens_out": 928,
+      "usd": 0
+     }
+    ],
+    "lifetime": {
+     "calls": 8,
+     "usd": 0,
+     "tokens_in": 9974,
+     "tokens_out": 928,
+     "mock": true
+    }
+   },
+   "budgets": {
+    "steps": {
+     "used": 2,
+     "max": 25
+    },
+    "model_calls": {
+     "used": 8,
+     "max": 15
+    },
+    "tokens": {
+     "used": 10902,
+     "max": 60000
+    },
+    "seconds": {
+     "used": 127,
+     "max": 600
+    },
+    "repairs_today": {
+     "used": 0,
+     "max": 20
+    },
+    "breaker": {
+     "failures": 0,
+     "limit": 3,
+     "open": false
+    }
+   },
+   "approvals": {
+    "pending": [
+     {
+      "id": "apr_d336ea2903f7_s1_abda9en22",
+      "status": "pending",
+      "action": "quarantine_rows",
+      "args": {
+       "batch_id": "orders_2026113018",
+       "finding_id": "f_81e72375a2f89c6b"
+      },
+      "step_id": "s1",
+      "plan_hash": "d336ea2903f72a7dfb4dc3eac9a7e71c911592fd9110cf0456bf5e34fd87bb49",
+      "incident_id": "inc_orders_2026113018",
+      "batch_id": "orders_2026113018",
+      "plan_source": "llm",
+      "plan_steps": [
+       {
+        "step_id": "s1",
+        "action": "quarantine_rows",
+        "args": {
+         "batch_id": "orders_2026113018",
+         "finding_id": "f_81e72375a2f89c6b"
+        },
+        "cites": [
+         "h1"
+        ]
+       }
+      ],
+      "requested_at": "2026-11-29T20:46:08.120267+00:00",
+      "expires_at": "2026-11-29T21:46:08.120267+00:00",
+      "decided_by": null,
+      "decided_at": null,
+      "post_check_event_id": null,
+      "note": "",
+      "why_it_needs_approval": "denied by R5,R8",
+      "evidence": [
+       {
+        "id": "run-20261129T202450Z-abda9e:21",
+        "actor": "gate",
+        "tool": "evaluate",
+        "saw": "step s1 (quarantine_rows) of plan d336ea2903f7",
+        "decided": "denied by R5,R8",
+        "outcome": "denied",
+        "result": "{\"tier\": 3, \"state\": {\"today\": \"2026-11-27\", \"batches\": {\"orders_2026113018\": \"loaded\"}, \"findings\": {\"f_81e72375a2f89c6b\": \"orders_2026113018\"}, \"rate_cap\": 20, \"used_keys\": [], \"batch_rows\": {\"orders_2026113018\": 68}, \"hypotheses\": {\"h1\": [\"supported\", 0.92, [\"run-20261129T202450Z-abda9e:7\"]]}, \"kill_switch\": false, \"plan_source\": \"llm\", \"soak_passed\": [], \"step_budget\": 25, \"time_budget\": 600, \"tool_events\": [\"run-20261129T202450Z-abda9e:7\"], \"actions_today\": 0, \"automation_on\": true, \"breaker_limit\": 3, \"rows_affected\": {\"idem_46b2faa23a4aec31b5130a8d\": 17}, \"feeds_critical\": true, \"incide..."
+       },
+       {
+        "id": "run-20261129T202450Z-abda9e:18",
+        "actor": "diagnoser",
+        "tool": "diagnosis",
+        "saw": "5 tool result(s) for batch orders_2026113018",
+        "decided": "a supported hypothesis",
+        "outcome": "ok",
+        "result": "{\"unknown\": false, \"conflicts\": [], \"hypotheses\": [{\"id\": \"h1\", \"params\": {\"check\": \"null_rate_spike\", \"column\": \"customer_id\"}, \"status\": \"supported\", \"notes_for\": [\"(omitted)\"], \"confidence\": 0.92, \"evidence_for\": [\"run-20261129T202450Z-abda9e:7\"], \"failure_class\": \"nulls_bad_ranges\", \"evidence_against\": []}, {\"id\": \"h2\", \"params\": {\"key\": \"order_id\"}, \"status\": \"proposed\", \"notes_for\": [], \"confidence\": 0.15, \"evidence_for\": [], \"failure_class\": \"duplicates\", \"evidence_against\": [\"run-20261129T202450Z-abda9e:13\"]}], \"model_said_unknown\": false, \"dropped_evidence_refs\": 0, \"demoted_for_lack_..."
+       },
+       {
+        "id": "run-20261129T202450Z-abda9e:7",
+        "actor": "diagnoser",
+        "tool": "null_rates_vs_baseline",
+        "saw": "the model asked for null_rates_vs_baseline (t1)",
+        "decided": "ran a read-only tool",
+        "outcome": "ok",
+        "result": "{\"columns\": {\"amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"status\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_id\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_ts\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"customer_id\": {\"spike\": true, \"null_rate\": 0.25, \"baseline_null_rate\": 0}, \"discount_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"shipping_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}}}"
+       }
+      ]
+     }
+    ],
+    "recent": []
+   },
+   "scoreboard": {
+    "escalated": 1,
+    "incidents": 1
+   }
+  }
+ },
+ {
+  "event": "snapshot",
+  "data": {
+   "now": "2026-11-29T20:48:16.775109+00:00",
+   "mode": "mock",
+   "agent": {
+    "state": "IDLE",
+    "sessions": 3,
+    "last_event_age_s": 128.3,
+    "run_id": "run-20261129T202450Z-abda9e"
+   },
+   "kill": {
+    "killed": false,
+    "flag": "off",
+    "by": null,
+    "reason": null
+   },
+   "incident": {
+    "id": "inc_orders_2026113018",
+    "run_id": "run-20261129T202450Z-abda9e",
+    "batch": "orders_2026113018",
+    "open": false,
+    "opened_at": "2026-11-29T20:46:07.253089+00:00",
+    "phase": "closed",
+    "last_step": {
+     "tool": "write_report",
+     "saw": "incident inc_orders_2026113018",
+     "decided": "write report",
+     "outcome": "ok"
+    },
+    "tool_calls": 19
+   },
+   "ledger": {
+    "hypotheses": [
+     {
+      "id": "h1",
+      "failure_class": "nulls_bad_ranges",
+      "status": "supported",
+      "confidence": 0.92,
+      "evidence_for": 1,
+      "evidence_against": 0
+     },
+     {
+      "id": "h2",
+      "failure_class": "duplicates",
+      "status": "proposed",
+      "confidence": 0.15,
+      "evidence_for": 0,
+      "evidence_against": 1
+     }
+    ],
+    "conflicts": [],
+    "unknown": false,
+    "demoted": []
+   },
+   "gate": [
+    {
+     "ts": "2026-11-29T20:46:08.282350+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "escalate",
+     "allowed": true,
+     "tier": 0,
+     "outcome": "ok",
+     "rule_ids": [
+      "R1",
+      "R2",
+      "R3",
+      "R9",
+      "R4",
+      "R7",
+      "R5",
+      "R6",
+      "R8"
+     ],
+     "reason": ""
+    },
+    {
+     "ts": "2026-11-29T20:46:08.172965+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "hold_batch",
+     "allowed": true,
+     "tier": 1,
+     "outcome": "ok",
+     "rule_ids": [
+      "R1",
+      "R2",
+      "R3",
+      "R9",
+      "R4",
+      "R7",
+      "R5",
+      "R6",
+      "R8"
+     ],
+     "reason": ""
+    },
+    {
+     "ts": "2026-11-29T20:46:08.110158+00:00",
+     "incident_id": "inc_orders_2026113018",
+     "action": "quarantine_rows",
+     "allowed": false,
+     "tier": 3,
+     "outcome": "denied",
+     "rule_ids": [
+      "R5",
+      "R8"
+     ],
+     "reason": "tier 3: an approval bound to the plan hash is required"
+    }
+   ],
+   "cost": {
+    "calls": 8,
+    "tokens_in": 9974,
+    "tokens_out": 928,
+    "usd": 0,
+    "mock": true,
+    "replayed_calls": 8,
+    "live_calls": 0,
+    "label": "$0, mock mode (recorded responses, nothing billed)",
+    "per_incident": [
+     {
+      "incident_id": "inc_orders_2026113018",
+      "calls": 8,
+      "tokens_in": 9974,
+      "tokens_out": 928,
+      "usd": 0
+     }
+    ],
+    "lifetime": {
+     "calls": 8,
+     "usd": 0,
+     "tokens_in": 9974,
+     "tokens_out": 928,
+     "mock": true
+    }
+   },
+   "budgets": {
+    "steps": {
+     "used": 2,
+     "max": 25
+    },
+    "model_calls": {
+     "used": 8,
+     "max": 15
+    },
+    "tokens": {
+     "used": 10902,
+     "max": 60000
+    },
+    "seconds": {
+     "used": 130,
+     "max": 600
+    },
+    "repairs_today": {
+     "used": 0,
+     "max": 20
+    },
+    "breaker": {
+     "failures": 0,
+     "limit": 3,
+     "open": false
+    }
+   },
+   "approvals": {
+    "pending": [
+     {
+      "id": "apr_d336ea2903f7_s1_abda9en22",
+      "status": "pending",
+      "action": "quarantine_rows",
+      "args": {
+       "batch_id": "orders_2026113018",
+       "finding_id": "f_81e72375a2f89c6b"
+      },
+      "step_id": "s1",
+      "plan_hash": "d336ea2903f72a7dfb4dc3eac9a7e71c911592fd9110cf0456bf5e34fd87bb49",
+      "incident_id": "inc_orders_2026113018",
+      "batch_id": "orders_2026113018",
+      "plan_source": "llm",
+      "plan_steps": [
+       {
+        "step_id": "s1",
+        "action": "quarantine_rows",
+        "args": {
+         "batch_id": "orders_2026113018",
+         "finding_id": "f_81e72375a2f89c6b"
+        },
+        "cites": [
+         "h1"
+        ]
+       }
+      ],
+      "requested_at": "2026-11-29T20:46:08.120267+00:00",
+      "expires_at": "2026-11-29T21:46:08.120267+00:00",
+      "decided_by": null,
+      "decided_at": null,
+      "post_check_event_id": null,
+      "note": "",
+      "why_it_needs_approval": "denied by R5,R8",
+      "evidence": [
+       {
+        "id": "run-20261129T202450Z-abda9e:21",
+        "actor": "gate",
+        "tool": "evaluate",
+        "saw": "step s1 (quarantine_rows) of plan d336ea2903f7",
+        "decided": "denied by R5,R8",
+        "outcome": "denied",
+        "result": "{\"tier\": 3, \"state\": {\"today\": \"2026-11-27\", \"batches\": {\"orders_2026113018\": \"loaded\"}, \"findings\": {\"f_81e72375a2f89c6b\": \"orders_2026113018\"}, \"rate_cap\": 20, \"used_keys\": [], \"batch_rows\": {\"orders_2026113018\": 68}, \"hypotheses\": {\"h1\": [\"supported\", 0.92, [\"run-20261129T202450Z-abda9e:7\"]]}, \"kill_switch\": false, \"plan_source\": \"llm\", \"soak_passed\": [], \"step_budget\": 25, \"time_budget\": 600, \"tool_events\": [\"run-20261129T202450Z-abda9e:7\"], \"actions_today\": 0, \"automation_on\": true, \"breaker_limit\": 3, \"rows_affected\": {\"idem_46b2faa23a4aec31b5130a8d\": 17}, \"feeds_critical\": true, \"incide..."
+       },
+       {
+        "id": "run-20261129T202450Z-abda9e:18",
+        "actor": "diagnoser",
+        "tool": "diagnosis",
+        "saw": "5 tool result(s) for batch orders_2026113018",
+        "decided": "a supported hypothesis",
+        "outcome": "ok",
+        "result": "{\"unknown\": false, \"conflicts\": [], \"hypotheses\": [{\"id\": \"h1\", \"params\": {\"check\": \"null_rate_spike\", \"column\": \"customer_id\"}, \"status\": \"supported\", \"notes_for\": [\"(omitted)\"], \"confidence\": 0.92, \"evidence_for\": [\"run-20261129T202450Z-abda9e:7\"], \"failure_class\": \"nulls_bad_ranges\", \"evidence_against\": []}, {\"id\": \"h2\", \"params\": {\"key\": \"order_id\"}, \"status\": \"proposed\", \"notes_for\": [], \"confidence\": 0.15, \"evidence_for\": [], \"failure_class\": \"duplicates\", \"evidence_against\": [\"run-20261129T202450Z-abda9e:13\"]}], \"model_said_unknown\": false, \"dropped_evidence_refs\": 0, \"demoted_for_lack_..."
+       },
+       {
+        "id": "run-20261129T202450Z-abda9e:7",
+        "actor": "diagnoser",
+        "tool": "null_rates_vs_baseline",
+        "saw": "the model asked for null_rates_vs_baseline (t1)",
+        "decided": "ran a read-only tool",
+        "outcome": "ok",
+        "result": "{\"columns\": {\"amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"status\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_id\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_ts\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"customer_id\": {\"spike\": true, \"null_rate\": 0.25, \"baseline_null_rate\": 0}, \"discount_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"shipping_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}}}"
+       }
+      ]
+     }
+    ],
+    "recent": []
+   },
+   "scoreboard": {
+    "escalated": 1,
+    "incidents": 1
+   }
+  }
+ },
+ {
+  "event": "end",
+  "data": {
+   "after_seconds": 6.1
+  }
+ }
+]

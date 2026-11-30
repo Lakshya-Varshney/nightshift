@@ -1,0 +1,234 @@
+{
+ "now": "2026-11-29T20:48:12.229776+00:00",
+ "mode": "mock",
+ "agent": {
+  "state": "IDLE",
+  "sessions": 3,
+  "last_event_age_s": 123.7,
+  "run_id": "run-20261129T202450Z-abda9e"
+ },
+ "kill": {
+  "killed": false,
+  "flag": "off",
+  "by": null,
+  "reason": null
+ },
+ "incident": {
+  "id": "inc_orders_2026113018",
+  "run_id": "run-20261129T202450Z-abda9e",
+  "batch": "orders_2026113018",
+  "open": false,
+  "opened_at": "2026-11-29T20:46:07.253089+00:00",
+  "phase": "closed",
+  "last_step": {
+   "tool": "write_report",
+   "saw": "incident inc_orders_2026113018",
+   "decided": "write report",
+   "outcome": "ok"
+  },
+  "tool_calls": 19
+ },
+ "ledger": {
+  "hypotheses": [
+   {
+    "id": "h1",
+    "failure_class": "nulls_bad_ranges",
+    "status": "supported",
+    "confidence": 0.92,
+    "evidence_for": 1,
+    "evidence_against": 0
+   },
+   {
+    "id": "h2",
+    "failure_class": "duplicates",
+    "status": "proposed",
+    "confidence": 0.15,
+    "evidence_for": 0,
+    "evidence_against": 1
+   }
+  ],
+  "conflicts": [],
+  "unknown": false,
+  "demoted": []
+ },
+ "gate": [
+  {
+   "ts": "2026-11-29T20:46:08.282350+00:00",
+   "incident_id": "inc_orders_2026113018",
+   "action": "escalate",
+   "allowed": true,
+   "tier": 0,
+   "outcome": "ok",
+   "rule_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R9",
+    "R4",
+    "R7",
+    "R5",
+    "R6",
+    "R8"
+   ],
+   "reason": ""
+  },
+  {
+   "ts": "2026-11-29T20:46:08.172965+00:00",
+   "incident_id": "inc_orders_2026113018",
+   "action": "hold_batch",
+   "allowed": true,
+   "tier": 1,
+   "outcome": "ok",
+   "rule_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R9",
+    "R4",
+    "R7",
+    "R5",
+    "R6",
+    "R8"
+   ],
+   "reason": ""
+  },
+  {
+   "ts": "2026-11-29T20:46:08.110158+00:00",
+   "incident_id": "inc_orders_2026113018",
+   "action": "quarantine_rows",
+   "allowed": false,
+   "tier": 3,
+   "outcome": "denied",
+   "rule_ids": [
+    "R5",
+    "R8"
+   ],
+   "reason": "tier 3: an approval bound to the plan hash is required"
+  }
+ ],
+ "cost": {
+  "calls": 8,
+  "tokens_in": 9974,
+  "tokens_out": 928,
+  "usd": 0,
+  "mock": true,
+  "replayed_calls": 8,
+  "live_calls": 0,
+  "label": "$0, mock mode (recorded responses, nothing billed)",
+  "per_incident": [
+   {
+    "incident_id": "inc_orders_2026113018",
+    "calls": 8,
+    "tokens_in": 9974,
+    "tokens_out": 928,
+    "usd": 0
+   }
+  ],
+  "lifetime": {
+   "calls": 8,
+   "usd": 0,
+   "tokens_in": 9974,
+   "tokens_out": 928,
+   "mock": true
+  }
+ },
+ "budgets": {
+  "steps": {
+   "used": 2,
+   "max": 25
+  },
+  "model_calls": {
+   "used": 8,
+   "max": 15
+  },
+  "tokens": {
+   "used": 10902,
+   "max": 60000
+  },
+  "seconds": {
+   "used": 125,
+   "max": 600
+  },
+  "repairs_today": {
+   "used": 0,
+   "max": 20
+  },
+  "breaker": {
+   "failures": 0,
+   "limit": 3,
+   "open": false
+  }
+ },
+ "approvals": {
+  "pending": [
+   {
+    "id": "apr_d336ea2903f7_s1_abda9en22",
+    "status": "pending",
+    "action": "quarantine_rows",
+    "args": {
+     "batch_id": "orders_2026113018",
+     "finding_id": "f_81e72375a2f89c6b"
+    },
+    "step_id": "s1",
+    "plan_hash": "d336ea2903f72a7dfb4dc3eac9a7e71c911592fd9110cf0456bf5e34fd87bb49",
+    "incident_id": "inc_orders_2026113018",
+    "batch_id": "orders_2026113018",
+    "plan_source": "llm",
+    "plan_steps": [
+     {
+      "step_id": "s1",
+      "action": "quarantine_rows",
+      "args": {
+       "batch_id": "orders_2026113018",
+       "finding_id": "f_81e72375a2f89c6b"
+      },
+      "cites": [
+       "h1"
+      ]
+     }
+    ],
+    "requested_at": "2026-11-29T20:46:08.120267+00:00",
+    "expires_at": "2026-11-29T21:46:08.120267+00:00",
+    "decided_by": null,
+    "decided_at": null,
+    "post_check_event_id": null,
+    "note": "",
+    "why_it_needs_approval": "denied by R5,R8",
+    "evidence": [
+     {
+      "id": "run-20261129T202450Z-abda9e:21",
+      "actor": "gate",
+      "tool": "evaluate",
+      "saw": "step s1 (quarantine_rows) of plan d336ea2903f7",
+      "decided": "denied by R5,R8",
+      "outcome": "denied",
+      "result": "{\"tier\": 3, \"state\": {\"today\": \"2026-11-27\", \"batches\": {\"orders_2026113018\": \"loaded\"}, \"findings\": {\"f_81e72375a2f89c6b\": \"orders_2026113018\"}, \"rate_cap\": 20, \"used_keys\": [], \"batch_rows\": {\"orders_2026113018\": 68}, \"hypotheses\": {\"h1\": [\"supported\", 0.92, [\"run-20261129T202450Z-abda9e:7\"]]}, \"kill_switch\": false, \"plan_source\": \"llm\", \"soak_passed\": [], \"step_budget\": 25, \"time_budget\": 600, \"tool_events\": [\"run-20261129T202450Z-abda9e:7\"], \"actions_today\": 0, \"automation_on\": true, \"breaker_limit\": 3, \"rows_affected\": {\"idem_46b2faa23a4aec31b5130a8d\": 17}, \"feeds_critical\": true, \"incide..."
+     },
+     {
+      "id": "run-20261129T202450Z-abda9e:18",
+      "actor": "diagnoser",
+      "tool": "diagnosis",
+      "saw": "5 tool result(s) for batch orders_2026113018",
+      "decided": "a supported hypothesis",
+      "outcome": "ok",
+      "result": "{\"unknown\": false, \"conflicts\": [], \"hypotheses\": [{\"id\": \"h1\", \"params\": {\"check\": \"null_rate_spike\", \"column\": \"customer_id\"}, \"status\": \"supported\", \"notes_for\": [\"(omitted)\"], \"confidence\": 0.92, \"evidence_for\": [\"run-20261129T202450Z-abda9e:7\"], \"failure_class\": \"nulls_bad_ranges\", \"evidence_against\": []}, {\"id\": \"h2\", \"params\": {\"key\": \"order_id\"}, \"status\": \"proposed\", \"notes_for\": [], \"confidence\": 0.15, \"evidence_for\": [], \"failure_class\": \"duplicates\", \"evidence_against\": [\"run-20261129T202450Z-abda9e:13\"]}], \"model_said_unknown\": false, \"dropped_evidence_refs\": 0, \"demoted_for_lack_..."
+     },
+     {
+      "id": "run-20261129T202450Z-abda9e:7",
+      "actor": "diagnoser",
+      "tool": "null_rates_vs_baseline",
+      "saw": "the model asked for null_rates_vs_baseline (t1)",
+      "decided": "ran a read-only tool",
+      "outcome": "ok",
+      "result": "{\"columns\": {\"amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"status\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_id\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"order_ts\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"customer_id\": {\"spike\": true, \"null_rate\": 0.25, \"baseline_null_rate\": 0}, \"discount_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}, \"shipping_amount\": {\"spike\": false, \"null_rate\": 0, \"baseline_null_rate\": 0}}}"
+     }
+    ]
+   }
+  ],
+  "recent": []
+ },
+ "scoreboard": {
+  "escalated": 1,
+  "incidents": 1
+ }
+}
