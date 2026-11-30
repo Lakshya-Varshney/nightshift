@@ -347,6 +347,11 @@ safely 2 to 3) because a truncated JSON file is untidy, not hostile.
 - **Found by the fresh-clone test:** `judge` exited 0 when pytest was not installed. It now fails, and the README installs `".[dev]"`.
 
 
+## D-034: Time-independence of the scenario table (2026-11-30)
+
+- **Found** while recording the demo video: `judge` failed at about 11:35 UTC on 2026-11-30 because the `missing_batch` scenario mixed the real clock (the receipt time) with a sandbox-calendar "now" (12:40 UTC on 2026-11-30). It would have failed for every judge after that moment. Fixed in `src/nightshift/chaos/results.py` and `tests/test_end_to_end.py`; `tests/test_scenario_clock.py` guards it by moving the wall clock to 2031.
+- **Still true, and chosen:** the live compose agent compares the real clock with real receipts, but the batch hour labels are the sandbox calendar, so a judge who leaves the stack idle for more than 75 minutes after `judge` can see one "no file arrived" incident for a November 2026 hour. That is the quiet-feed alert working on synthetic labels, not a failure.
+
 ## D-033: Linux, CI and what "runs on every system" means (2026-11-30)
 
 - **The failure.** On a stock Linux host the compose agent crashed at start with `PermissionError: [Errno 13] Permission denied: '/data/traces/run-....jsonl'`.
