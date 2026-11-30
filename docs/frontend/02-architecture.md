@@ -117,12 +117,6 @@ browser and by `verify-trace` at the same event (seq 4, line 5). Full output: `d
 - **Sweep:** 600 ms in total however long the chain, stopping at the first break; instant with reduced motion.
 - **Back-links:** gate rows link to their `evaluate` trace event (`/trace?event=`), trace events link back to the gate row
   (`/gate#gate-<event id>`, exact ts + incident + action join) and to the approval that cites them (`/gate#approval-<id>`).
-- **Video** `docs/frontend/videos/trace-chain-verify-tamper-1440.webm` (about 45 s, snapshot mode, production build): the all-runs table
-  (4 of 4 verified, 99 events); the chain of run `run-20261129T103631Z-71fe12`; **Verify chain** pressed, links taking their result one
-  after another; event seq 2 opened (stored and recomputed hash, equal); then on a copy, event seq 3: **edit only** (broken at seq 3,
-  later events unverified), Reset; **edit and recompute** (broken at seq 4, the next link), Reset; **edit and re-seal** (every link holds,
-  rail neutral, head hash differs from the committed one), Reset.
-  **This recording predates the final visual fixes** (fixed row heights, 2px broken link, neutral re-seal rail, sticky label), so its
-  styling is older than the current page; the behaviour it shows is the same. It is the committed version (commit ffbbf95). Per the
-  project rule (no new videos or GIFs) it is not re-recorded; the current visuals are in the `chain-*` screenshots. (An accidental
-  re-recording made by a stopped background job was discarded by restoring this committed file.)
+- **No videos or GIFs; screenshots only.** The recording scripts (`scripts/record-chain.mjs`, `scripts/record-replay.mjs`) were removed and
+  `web/playwright.config.ts` sets `video: "off"`. The current visuals are in the `chain-*` screenshots. Two older `.webm` files remain in
+  `docs/frontend/videos/` from before this rule; they were left in place, not re-recorded, and nothing refers to producing new ones.

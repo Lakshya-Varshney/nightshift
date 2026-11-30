@@ -14,7 +14,7 @@ export default defineConfig({
   expect: { timeout: 20_000 }, // the first request to a dev server compiles the route
   workers: 1,
   reporter: [["list"]],
-  use: { trace: "off", screenshot: "off" },
+  use: { trace: "off", screenshot: "off", video: "off" }, // project rule: no videos or GIFs; screenshots only
   projects: [
     { name: "snapshot", testMatch: /snapshot-.*\.spec\.ts/, use: { baseURL: `http://localhost:${SNAP}` } },
     { name: "live", testMatch: /live-.*\.spec\.ts/, use: { baseURL: `http://localhost:${LIVE}` } },

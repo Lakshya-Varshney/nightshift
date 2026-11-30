@@ -102,7 +102,10 @@ Per phase: branch, fresh session, paste the prompt, run its verification list yo
 
 Estimates are mine, not measured. **Cut order if time is short:** 9, then 8's polish, then 7's controls, then 10. Never cut 4, 5, 6, 12 or 13. Never touch the old dashboard.
 
-## 5. Demo sequence (blueprint section 15, adapted; 3 minutes, matching the hackathon's video limit)
+## 5. Demo sequence (blueprint section 15, adapted; a 3-minute live walkthrough)
+
+**Rule: the frontend produces no videos and no GIFs; screenshots only.** This sequence is walked through live (or shown with the
+saved screenshots in `docs/frontend/screenshots/`); nothing is recorded.
 
 | Time | Screen | Say / do |
 | --- | --- | --- |
@@ -113,7 +116,7 @@ Estimates are mine, not measured. **Cut order if time is short:** 9, then 8's po
 | 2:20-2:50 | Safety | Kill switch, layers, budgets, breaker. Controls demonstrated live only if the stack is up |
 | 2:50-3:00 | Report | Morning report and results; honest "not built yet" list |
 
-Fallback order: live stack, then snapshot mode, then the old dashboard, then a screen recording. The on-camera kill press is already shown by the existing dashboard and the CLI; do not make the new UI the only place it works.
+Fallback order: live stack, then snapshot mode, then the old dashboard, then the saved screenshots. The on-camera kill press is already shown by the existing dashboard and the CLI; do not make the new UI the only place it works.
 
 ## 6. Tooling check (blueprint sections 4 to 6, against THIS session)
 

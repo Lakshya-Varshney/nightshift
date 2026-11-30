@@ -629,4 +629,4 @@ This rule is for the coding agent at development time only. NightShift itself mu
 - Free and open-source dependencies only. No paid services, no new hosted services.
 - Never claim you ran or tested something you did not. Report real command output.
 - Keep diffs small and committed per phase. Do not commit secrets or .env files; run `python -m nightshift check-secrets` before committing.
-- No new videos or GIFs; screenshots only.
+- No videos or GIFs; screenshots only.
