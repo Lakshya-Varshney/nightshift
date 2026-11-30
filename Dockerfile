@@ -16,6 +16,9 @@ RUN pip install .
 RUN useradd --uid 10001 --create-home nightshift \
     && mkdir -p /data/landing /data/notices /data/outbox /data/traces \
     && chown -R nightshift /data
-USER nightshift
 
+# The container starts as root only long enough for docker/entrypoint.py to open the bind-mounted data folders (a Linux host
+# needs that; Docker Desktop hides it), then the application runs as uid 10001. See the file for why.
+COPY docker/entrypoint.py /usr/local/bin/ns-entrypoint.py
+ENTRYPOINT ["python", "/usr/local/bin/ns-entrypoint.py"]
 CMD ["python", "-m", "nightshift", "up-check"]

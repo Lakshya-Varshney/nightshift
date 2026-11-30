@@ -82,6 +82,7 @@ select = ["E", "F", "I", "B", "UP", "BLE", "ASYNC", "TID"]
 "src/nightshift/report/morning_report.py" = ["E501"]  # report sentences read better unwrapped
 "src/nightshift/report/rule_candidates.py" = ["E501"]  # report sentences read better unwrapped
 "src/nightshift/report/openlineage.py" = ["E501"]  # long schema URLs
+"docker/entrypoint.py" = ["E501"]  # the docstring explains a Linux-only failure; it reads better unwrapped
 "src/nightshift/agent/diag_tools.py" = ["E501"]  # tool schemas and prompts read better unwrapped
 "src/nightshift/agent/diagnoser.py" = ["E501"]
 "src/nightshift/agent/ledger.py" = ["E501"]
