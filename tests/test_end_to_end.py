@@ -433,17 +433,20 @@ def test_the_same_file_twice_is_skipped_and_does_nothing_new(rig: Callable[..., 
 
 
 def test_a_missing_batch_is_escalated_once_after_the_learned_deadline(rig: Callable[..., Rig]) -> None:
-    hour = SCENARIOS["clean"].default_hour
-    # One timeline: the receipt and the arrival check are both on the sandbox calendar. With the real clock this test passed
-    # only until 11:25 UTC on 2026-11-30 (the real receipt time had to be 75 minutes before the sandbox "now").
-    r = rig(clock=lambda: hour + timedelta(minutes=5))
+    r = rig()
     assert r.agent.check_arrivals() is None  # nothing has landed yet, so nothing is expected
     first = r.run("clean")
     assert first.result == "published"
-    assert r.agent.check_arrivals(hour + timedelta(hours=1, minutes=9)) is None  # before the deadline
-    late = r.agent.check_arrivals(hour + timedelta(hours=2, minutes=40))
+    # Every time below is taken from the agent's own clock, the one that stamped the receipt, so this cannot depend on what day it
+    # runs (it used to fail after 11:25 UTC on 2026-11-30). The receipt is real-time: a live agent sharing the database must not see
+    # an old-looking receipt (see chaos/results.py).
+    now = r.agent.clock()
+    assert (
+        r.agent.check_arrivals(now + timedelta(hours=1, minutes=9)) is None
+    )  # the feed has not been quiet long enough
+    late = r.agent.check_arrivals(now + timedelta(hours=2, minutes=40))
     assert late is not None and late.result == "escalated" and late.report is not None
-    assert r.agent.check_arrivals(hour + timedelta(hours=3)) is None  # one incident, not one per tick
+    assert r.agent.check_arrivals(now + timedelta(hours=3)) is None  # one incident, not one per tick
     text = late.report.read_text(encoding="utf-8")
     assert "batch_overdue" in text
     r.finish()

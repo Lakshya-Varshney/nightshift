@@ -347,6 +347,14 @@ safely 2 to 3) because a truncated JSON file is untidy, not hostile.
 - **Found by the fresh-clone test:** `judge` exited 0 when pytest was not installed. It now fails, and the README installs `".[dev]"`.
 
 
+## D-038: The scenario clock fix of D-034 made `judge` flaky next to a live agent; the fix now keeps receipts on the real clock (2026-11-30)
+
+- **Found** in CI: the offline README job printed `24/25` (12 held, not 13) on the commit after the dashboard change, while the online job and local runs passed at the same moment. Its own agent log said `agent: escalated orders_2026113011 (no file arrived by the learned deadline)`.
+- **Cause, mine.** D-034 stamped the `missing_batch` receipt with the sandbox calendar so the scenario did not depend on the real time. But the compose `agent` shares the database, and its arrival check runs every 30 s on the real clock: it saw a receipt that looked hours old, escalated the next batch itself, and sometimes did so before the scenario's own check, so the scenario's expected escalation did not happen. Only a live agent on the same database shows it, which is exactly the setup a judge uses (`docker compose up -d --wait && python -m nightshift judge`).
+- **Changed.** The runner no longer injects a sandbox clock. The receipt is stamped by the agent's own clock and the scenario asks "is the next file overdue?" at that clock plus 2h40 (`chaos/results.py`); `test_end_to_end` does the same. Both are still independent of the day it runs, which `tests/test_scenario_clock.py` checks by moving the wall clock to 2031. A real-time receipt looks old to a live agent only after 75 minutes, long after `judge` ends.
+- **Checked.** `judge` with the compose agent running: PASS, 25/25, three times (plus four repeats of the clock-sensitive scenarios); full suite green. CI now keeps `results/` and the compose logs from the offline job as an artifact, so a future failure says which scenario broke.
+- **Still true.** A compose agent left running will, 75 minutes after a scenario landed a file, escalate the next sandbox hour as "no file arrived": that is its job. A new `judge` resets the sandbox first.
+
 ## D-037: The real model failed a diagnosis turn; the diagnoser now falls back to the final ledger (2026-11-30)
 
 - **Found** by running the pipeline against the live model (Groq, `openai/gpt-oss-120b`) after the freeze line moved. Two things had drifted since the 2026-11-29 recordings. (1) Groq now answers a plain-text reply on a tool turn with the error code `output_parse_failed`, which the client did not treat as a retryable bad generation, so the diagnosis ended on the first one. (2) After our retry message the model called a tool named `json` that was not in the request, a `tool_use_failed`. Together: the demo incident (`uncontracted_rename`) escalated with "the model could not be reached" on every live run, in 2 calls.

@@ -147,12 +147,17 @@ jobs:
         if: failure()
         run: |
           docker compose ps -a || true
+          docker compose logs --no-color --tail 200 agent control > compose-logs-offline.txt 2>&1 || true
           docker compose logs --no-color --tail 60 agent control || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: linux-offline-output
-          path: judge-offline.log
+          path: |
+            judge-offline.log
+            compose-logs-offline.txt
+            results/
+            tests/trap-pack/RESULTS.md
           if-no-files-found: ignore
 
   lint:

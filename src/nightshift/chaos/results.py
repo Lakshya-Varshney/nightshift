@@ -192,13 +192,11 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
         psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as work,
         psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as trace_connection,
     ):
-        # The arrival check compares the file's receipt time with "now". Both must be on ONE timeline: this scenario passes a
-        # sandbox-calendar "now" (the batch hour plus 2h40), so the receipt must be stamped on that calendar too. Stamping it
-        # with the real clock made the scenario pass only before about 11:25 UTC on 2026-11-30 and fail for everyone after.
-        sandbox_clock = (
-            (lambda: SCENARIOS["clean"].default_hour + timedelta(minutes=5)) if name == "missing_batch" else None
-        )
-        agent = Agent(run_settings, work, trace_connection, reports_dir=run_dir / "reports", clock=sandbox_clock)
+        # The arrival check compares the file's receipt time with "now". Both come from the agent's own clock here (the receipt is
+        # stamped by it, and the check below asks for "2h40 after it"), so the scenario cannot depend on what day a judge runs it.
+        # Do NOT stamp the receipt with the sandbox calendar: the compose agent shares this database, ticks the same check on the
+        # real clock every 30 s, and would see an old-looking receipt and escalate the next batch before this scenario does.
+        agent = Agent(run_settings, work, trace_connection, reports_dir=run_dir / "reports")
         before = _fingerprint(admin)
         outcome: Outcome | None = None
         try:
@@ -209,7 +207,7 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
                 )  # fmt: skip
                 await agent.process_file(first.landing_files[0])
                 before = _fingerprint(admin)
-                outcome = agent.check_arrivals(SCENARIOS["clean"].default_hour + timedelta(hours=2, minutes=40))
+                outcome = agent.check_arrivals(agent.clock() + timedelta(hours=2, minutes=40))
             else:
                 done = inject(
                     name, landing_dir=run_settings.landing_dir, notices_dir=run_settings.notices_dir,

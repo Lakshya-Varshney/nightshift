@@ -1,10 +1,11 @@
 """The scenario table must not depend on what time it is when a judge runs it.
 
-`missing_batch` asks the arrival check "is the next file overdue?" at a sandbox-calendar time (the batch hour plus 2h40). The check
-also compares that with the file's receipt time. The runner used to stamp the receipt with the REAL clock, so the scenario passed
-only while the real time was more than 75 minutes before the sandbox time: it started failing at about 11:25 UTC on 2026-11-30 and
-would have failed for every judge after that (found while recording the demo video). These tests move the wall clock and assert the
-result does not change.
+`missing_batch` asks the arrival check "is the next file overdue?" and the check compares that moment with the file's receipt time.
+The runner once asked at a sandbox-calendar time while the receipt carried the REAL time, so the scenario passed only before about
+11:25 UTC on 2026-11-30 and failed for every judge after that (found while recording the demo video). The first fix stamped the receipt
+with the sandbox calendar, which made it look old to the live compose agent that shares the database: that agent escalated the next
+batch first and `judge` failed intermittently in CI (24/25). Now both the receipt and the question come from the agent's own clock.
+These tests move the wall clock and assert the result does not change.
 """
 
 from __future__ import annotations
