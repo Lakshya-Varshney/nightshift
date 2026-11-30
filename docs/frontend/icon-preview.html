@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NightShift icon preview</title>
+<!-- Static preview page for the NightShift icon. NOT part of the app routes. Shows the generated files at 16, 32, 64 and 180 px on
+     simulated dark and light browser-tab backgrounds. The two tab colours are stand-ins for common browser chrome, not design tokens. -->
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 24px; font: 14px/1.4 "IBM Plex Sans", system-ui, sans-serif; background: #fff; color: #111; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  p.note { margin: 0 0 16px; color: #444; font-size: 12px; max-width: 80ch; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .tabbg { border-radius: 8px; padding: 16px; }
+  .dark { background: #202124; color: #e8eaed; }
+  .light { background: #f1f3f4; color: #202124; }
+  .tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px 8px 0 0; font-size: 12px; margin-bottom: 16px; }
+  .dark .tab { background: #35363a; }
+  .light .tab { background: #ffffff; }
+  .tab img { width: 16px; height: 16px; display: block; }
+  .row { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
+  figure { margin: 0; text-align: center; font-size: 12px; }
+  figure img { display: block; margin: 0 auto 6px; image-rendering: auto; }
+  figcaption { opacity: .85; }
+</style>
+</head>
+<body>
+<h1>NightShift icon: chain of custody</h1>
+<p class="note">Two linked nodes (one filled in the agent colour, one open ring) joined by a short link, on a graphite tile. Files: icon.svg (16, 32, 64 px), icon1.png (32 px PNG), apple-icon.png (180 px). Tab backgrounds are simulated.</p>
+<div class="grid">
+  <section class="tabbg dark" id="dark" aria-label="dark tab background">
+    <div class="tab"><img id="tab-dark" src="../../web/src/app/icon.svg" alt=""> <span>Dashboard · NightShift</span></div>
+    <div class="row">
+      <figure><img data-size="16" src="../../web/src/app/icon.svg" width="16" height="16" alt="NightShift icon at 16 px"><figcaption>16 px (svg)</figcaption></figure>
+      <figure><img data-size="32" src="../../web/src/app/icon1.png" width="32" height="32" alt="NightShift icon at 32 px"><figcaption>32 px (png)</figcaption></figure>
+      <figure><img data-size="64" src="../../web/src/app/icon.svg" width="64" height="64" alt="NightShift icon at 64 px"><figcaption>64 px (svg)</figcaption></figure>
+      <figure><img data-size="180" src="../../web/src/app/apple-icon.png" width="180" height="180" alt="NightShift apple icon at 180 px"><figcaption>180 px (apple-icon.png)</figcaption></figure>
+    </div>
+  </section>
+  <section class="tabbg light" id="light" aria-label="light tab background">
+    <div class="tab"><img id="tab-light" src="../../web/src/app/icon.svg" alt=""> <span>Dashboard · NightShift</span></div>
+    <div class="row">
+      <figure><img data-size="16" src="../../web/src/app/icon.svg" width="16" height="16" alt="NightShift icon at 16 px"><figcaption>16 px (svg)</figcaption></figure>
+      <figure><img data-size="32" src="../../web/src/app/icon1.png" width="32" height="32" alt="NightShift icon at 32 px"><figcaption>32 px (png)</figcaption></figure>
+      <figure><img data-size="64" src="../../web/src/app/icon.svg" width="64" height="64" alt="NightShift icon at 64 px"><figcaption>64 px (svg)</figcaption></figure>
+      <figure><img data-size="180" src="../../web/src/app/apple-icon.png" width="180" height="180" alt="NightShift apple icon at 180 px"><figcaption>180 px (apple-icon.png)</figcaption></figure>
+    </div>
+  </section>
+</div>
+</body>
+</html>

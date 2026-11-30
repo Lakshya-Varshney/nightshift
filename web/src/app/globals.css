@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* Token layer: the single source of truth, shared with design/tokens.ts. */
+@import "../../../design/tokens.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Fontsource families are named by their CSS family; tokens.css expects these variables (it was written for next/font). */
+:root {
+  --font-plex-sans: "IBM Plex Sans";
+  --font-plex-mono: "IBM Plex Mono";
+  --font-instrument-serif: "Instrument Serif";
+  /* design/tokens.css sets 132px, too narrow for "Decisions and approvals" plus its key hint; widened here, noted in docs/frontend/02-architecture.md */
+  --rail-w: 196px;
+}
+
+/* Tailwind colour utilities bound to design tokens: bg-bg-1, text-text-1, border-line, text-ok ... */
+@theme inline {
+  --color-bg-0: var(--bg-0);
+  --color-bg-1: var(--bg-1);
+  --color-bg-2: var(--bg-2);
+  --color-bg-selected: var(--bg-selected);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text-0: var(--text-0);
+  --color-text-1: var(--text-1);
+  --color-text-2: var(--text-2);
+  --color-ok: var(--ok);
+  --color-hold: var(--hold);
+  --color-deny: var(--deny);
+  --color-agent: var(--agent);
+  --color-ok-bg: var(--ok-bg);
+  --color-hold-bg: var(--hold-bg);
+  --color-deny-bg: var(--deny-bg);
+  --color-agent-bg: var(--agent-bg);
+  --color-neutral-bg: var(--neutral-bg);
+  --color-operator: var(--operator-band);
+
+  /* shadcn component colours mapped to NightShift tokens (dark only) */
+  --color-background: var(--bg-0);
+  --color-foreground: var(--text-0);
+  --color-card: var(--bg-1);
+  --color-card-foreground: var(--text-0);
+  --color-popover: var(--bg-1);
+  --color-popover-foreground: var(--text-0);
+  --color-primary: var(--agent);
+  --color-primary-foreground: var(--bg-0);
+  --color-secondary: var(--bg-2);
+  --color-secondary-foreground: var(--text-0);
+  --color-muted: var(--bg-2);
+  --color-muted-foreground: var(--text-1);
+  --color-accent: var(--bg-2);
+  --color-accent-foreground: var(--text-0);
+  --color-destructive: var(--deny);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-ring: var(--focus);
+  --radius-sm: var(--radius-1);
+  --radius-md: var(--radius-2);
+  --radius-lg: var(--radius-3);
+  --radius-xl: var(--radius-3);
+  --radius-2xl: var(--radius-3);
+  --radius-3xl: var(--radius-3);
+  --radius-4xl: var(--radius-3);
+}
+
+:root {
+  --background: var(--bg-0);
+  --foreground: var(--text-0);
+  --radius: var(--radius-2);
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  font-size: var(--text-sm);
+  line-height: var(--lh-dense);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* No idle animation anywhere (design/motion.md). Skeletons are static. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---- Motion vocabulary (design/motion.md): transform and opacity only, token durations, each runs ONCE for a state change ---- */
+@keyframes ns-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ns-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+/* a node that arrived after first load: 8px slide + fade in, 240ms */
+.ns-enter { animation: ns-enter var(--dur-base) var(--ease-standard) both; }
+/* the newest node's highlight: an overlay that fades out once over 1.2s */
+.ns-highlight { animation: ns-fade-out var(--dur-highlight) var(--ease-standard) forwards; pointer-events: none; }
+/* reduced motion: no travel and no fade; the newest node keeps a STATIC 2px marker instead (state still visible) */
+@media (prefers-reduced-motion: reduce) {
+  .ns-enter { animation: none; }
+  .ns-highlight { animation: none; background: var(--agent) !important; height: 2px; bottom: auto; opacity: 1; }
+}
+
+/* native range controls use the token colour, not the browser default */
+input[type="range"] { accent-color: var(--agent); }

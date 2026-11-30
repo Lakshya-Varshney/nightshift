@@ -42,3 +42,7 @@ chaos/ground_truth/*
 traces/*
 !traces/.gitkeep
 !traces/examples/
+
+# Frontend snapshots: ignored until scanned for tokens, secrets and Host/Origin values (docs/frontend/01-nightshift-plan.md)
+web/public/snapshots/
+web/snapshots/

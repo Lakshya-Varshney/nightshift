@@ -1,0 +1,178 @@
+/*
+ * NightShift design tokens: "Chain of Custody". Dark only. Single source of truth with design/tokens.ts.
+ * Contrast ratios below are COMPUTED by `node design/contrast.mjs` (WCAG 2.x relative luminance). Re-run after any colour change;
+ * the script reads the hex values from this file, but the table below is a pasted copy: re-run and re-paste it after any colour change.
+ *
+ * Plan values changed after computing: --text-2 #6E7685 gave 4.28/4.03/3.73:1 on bg-0/1/2 (fails 4.5:1), now #8B93A3.
+ * --line-strong is new (#667084) because --line (#252B36) is decorative and fails 3:1 for control borders.
+ *
+ * foreground            background     ratio    min   result  role
+ * text-0 #ECE8E1        bg-0           16.04:1  4.5   PASS    text
+ * text-0 #ECE8E1        bg-1           15.10:1  4.5   PASS    text
+ * text-0 #ECE8E1        bg-2           13.98:1  4.5   PASS    text
+ * text-1 #A7ADB8        bg-0           8.68:1   4.5   PASS    text
+ * text-1 #A7ADB8        bg-1           8.18:1   4.5   PASS    text
+ * text-1 #A7ADB8        bg-2           7.57:1   4.5   PASS    text
+ * text-2 #8B93A3        bg-0           6.34:1   4.5   PASS    text
+ * text-2 #8B93A3        bg-1           5.97:1   4.5   PASS    text
+ * text-2 #8B93A3        bg-2           5.53:1   4.5   PASS    text
+ * ok #6CC3A6            bg-0           9.32:1   4.5   PASS    state text
+ * ok #6CC3A6            bg-1           8.78:1   4.5   PASS    state text
+ * ok #6CC3A6            bg-2           8.12:1   4.5   PASS    state text
+ * hold #E3B04B          bg-0           9.86:1   4.5   PASS    state text
+ * hold #E3B04B          bg-1           9.29:1   4.5   PASS    state text
+ * hold #E3B04B          bg-2           8.60:1   4.5   PASS    state text
+ * deny #E4624A          bg-0           5.73:1   4.5   PASS    state text
+ * deny #E4624A          bg-1           5.40:1   4.5   PASS    state text
+ * deny #E4624A          bg-2           4.99:1   4.5   PASS    state text
+ * agent #8EA6FF         bg-0           8.44:1   4.5   PASS    state text
+ * agent #8EA6FF         bg-1           7.95:1   4.5   PASS    state text
+ * agent #8EA6FF         bg-2           7.35:1   4.5   PASS    state text
+ * ok #6CC3A6            ok-bg          7.70:1   4.5   PASS    chip text on tint
+ * hold #E3B04B          hold-bg        7.93:1   4.5   PASS    chip text on tint
+ * deny #E4624A          deny-bg        4.96:1   4.5   PASS    chip text on tint
+ * agent #8EA6FF         agent-bg       6.92:1   4.5   PASS    chip text on tint
+ * ok-bg #12241F         bg-1           1.14:1   -     info    info only: tint vs panel
+ * hold-bg #2A2210       bg-1           1.17:1   -     info    info only: tint vs panel
+ * deny-bg #2E1612       bg-1           1.09:1   -     info    info only: tint vs panel
+ * agent-bg #1A2038      bg-1           1.15:1   -     info    info only: tint vs panel
+ * text-0 #ECE8E1        bg-selected    12.58:1  4.5   PASS    text on selected row
+ * text-1 #A7ADB8        bg-selected    6.81:1   4.5   PASS    text on selected row
+ * text-2 #8B93A3        bg-selected    4.97:1   4.5   PASS    text on selected row
+ * line-strong #667084   bg-0           3.93:1   3     PASS    control border (non-text)
+ * line-strong #667084   bg-1           3.70:1   3     PASS    control border (non-text)
+ * line-strong #667084   bg-2           3.43:1   3     PASS    control border (non-text)
+ * focus #8EA6FF         bg-0           8.44:1   3     PASS    focus ring (non-text)
+ * focus #8EA6FF         bg-1           7.95:1   3     PASS    focus ring (non-text)
+ * focus #8EA6FF         bg-2           7.35:1   3     PASS    focus ring (non-text)
+ * bg-0 #0A0C0F          operator-band  9.86:1   4.5   PASS    operator banner text (solid amber)
+ * bg-0 #0A0C0F          ok             9.32:1   4.5   PASS    text on solid ok button
+ * bg-0 #0A0C0F          hold           9.86:1   4.5   PASS    text on solid hold button
+ * bg-0 #0A0C0F          deny           5.73:1   4.5   PASS    text on solid deny button
+ * All required pairs pass.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-0: #0A0C0F; /* app */
+  --bg-1: #11141A; /* panel */
+  --bg-2: #181C24; /* raised, hover */
+  --line: #252B36; /* hairline, decorative only */
+  --line-strong: #667084; /* control borders, rail links (needs 3:1) */
+
+  /* Text */
+  --text-0: #ECE8E1; /* primary */
+  --text-1: #A7ADB8; /* secondary */
+  --text-2: #8B93A3; /* tertiary: ids, axes, captions (kept above 4.5:1) */
+
+  /* State. Never colour alone: pair with icon + word (identity.md rule 5). */
+  --ok: #6CC3A6; /* allowed, verified, chain intact */
+  --hold: #E3B04B; /* held, needs approval, tier 3 */
+  --deny: #E4624A; /* denied, killed, chain broken */
+  --agent: #8EA6FF; /* what the agent or model did */
+
+  /* Flat state tints: solid fills behind chips. Not gradients. */
+  --ok-bg: #12241F;
+  --hold-bg: #2A2210;
+  --deny-bg: #2E1612;
+  --agent-bg: #1A2038;
+
+  --bg-selected: #1F2531; /* selected or expanded row; 1.15:1 vs bg-1, so pair with a 2px --agent left marker, never fill alone */
+  --neutral-bg: #161A21; /* neutral chip tint, used only on expanded detail */
+  --focus: #8EA6FF; /* focus ring colour; 2px solid, 2px offset */
+
+  /* Operator mode: a distinct band so it can never be mistaken for read-only. Flat fill. */
+  --operator-band: #E3B04B; /* solid amber band with --bg-0 text (9.86:1). Amber means: a person must look. */
+
+  /* Fonts: variables are defined by next/font/google in web/src/app/layout.tsx */
+  --font-sans: var(--font-plex-sans), "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --font-serif: var(--font-instrument-serif), "Instrument Serif", Georgia, serif;
+
+  /* Type scale (px). Line heights are unitless. */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 20px;
+  --text-xl: 32px;
+  --text-hero: 48px; /* one Instrument Serif italic phrase per page */
+  --lh-tight: 1.2;
+  --lh-body: 1.5;
+  --lh-dense: 1.35;
+
+  /* Spacing: 4px base */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* Radii: small only. No pills except the 999px state dot. */
+  --radius-0: 0;
+  --radius-1: 2px;
+  --radius-2: 4px;
+  --radius-3: 6px;
+  --radius-dot: 999px;
+
+  /* Layout */
+  --rail-w: 132px; /* text-labelled rail, no icon-only nav */
+  --band-h: 40px;
+  --operator-band-h: 28px;
+  --row-h: 28px; /* dense table row */
+  --row-h-comfort: 36px; /* gate and approval rows */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Z-index */
+  --z-base: 0;
+  --z-sticky: 10; /* status band, rail */
+  --z-drawer: 20;
+  --z-overlay: 30; /* command palette, how-it-works */
+  --z-banner: 40; /* operator banner, kill acknowledgement */
+  --z-toast: 50;
+
+  /* Motion (see design/motion.md) */
+  --dur-fast: 120ms;
+  --dur-base: 240ms;
+  --dur-slow: 600ms;
+  --dur-highlight: 1200ms; /* new-event highlight only; the one duration outside the three */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1); /* fast start, long settle: visibly different from standard */
+  /* The spring is a JS value (stiffness 420, damping 34, mass 1); see tokens.ts. */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01ms;
+    --dur-base: 0.01ms;
+    --dur-slow: 0.01ms;
+    --dur-highlight: 0.01ms;
+  }
+}
+
+html,
+body {
+  background: var(--bg-0);
+  color: var(--text-0);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--lh-body);
+}
+
+.num,
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
