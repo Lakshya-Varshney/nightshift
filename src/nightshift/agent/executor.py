@@ -110,7 +110,10 @@ class Executor:
         limits: Limits | None = None,
         latch: KillLatch | None = None,
         approval_ttl: timedelta = APPROVAL_TTL,
+        shadow: bool = False,
     ) -> None:
+        self.shadow = shadow
+        """Shadow mode: every step goes through the gate and is traced, but nothing is claimed, prepared or run."""
         self.limits = limits or Limits()
         self.approval_ttl = approval_ttl
         self.latch = latch or KILL_LATCH
@@ -316,6 +319,20 @@ class Executor:
                 outcome="ok" if decision.allowed else "denied",
                 rule_ids=decision.rule_ids,
             )
+            if self.shadow:
+                # The gate's verdict on the state as it is now. Earlier steps were not applied, so a later step's
+                # verdict can differ from what a real run would see.
+                verdict = "allowed" if decision.allowed else "denied"
+                why = "" if decision.allowed else f" (it would not have run: {decision.reason})"
+                self._emit(
+                    incident, actor="executor", saw=f"step {step.step_id} ({step.action}), shadow mode, gate {verdict}",
+                    decided="not run: shadow mode changes nothing" + why, tool="would_run",
+                    args={"step_id": step.step_id, "action": step.action, "tier": decision.tier},
+                    result={"ran": False, "gate_allowed": decision.allowed, "tier": decision.tier,
+                            "rule_ids": decision.rule_ids},
+                    outcome="skipped", rule_ids=decision.rule_ids,
+                )  # fmt: skip
+                continue
             if not decision.allowed:
                 result.failed_step, result.rule_ids = step.step_id, decision.rule_ids
                 if decision.rule_ids == ["R1"]:  # the kill or automation switch: this step and the rest never run

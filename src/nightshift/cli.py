@@ -589,6 +589,41 @@ def cmd_rules(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_lineage(args: argparse.Namespace) -> int:
+    """Write OpenLineage run events for a run, built only from its trace file. Nothing is sent anywhere."""
+    import json
+
+    from nightshift.control.trace import read_file_events
+    from nightshift.report import openlineage
+
+    settings = settings_for("control")
+    traces_dir = Path(args.traces_dir) if args.traces_dir else settings.traces_dir
+    run_id, path = _resolve_run(args.run_id, None, traces_dir)
+    if path is None or not path.is_file():
+        print(f"no trace file for {args.run_id!r}", file=sys.stderr)
+        return 2
+    events, fault = read_file_events(path)
+    if fault is not None or not events:
+        print(f"cannot read {path.name}: {fault or 'no events'}", file=sys.stderr)
+        return 2
+    built = openlineage.events_for_run(events)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    bad = 0
+    for item in built:
+        problems = openlineage.validate(item)
+        bad += bool(problems)
+        target = out / f"{item['run']['runId']}.json"
+        target.write_text(json.dumps(item, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline=NL)
+        print(f"{item['eventType']:9} {item['job']['name']}  input {item['inputs'][0]['name']}  -> {target}")
+        for problem in problems:
+            print(f"  PROBLEM: {problem}", file=sys.stderr)
+    print(
+        f"{len(built)} OpenLineage event(s) from {run_id}, {bad} with problems (shaped after OpenLineage 2-0-2; not sent)"
+    )
+    return 1 if bad else 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     """Write the incident report(s) of a run, built only from its trace events: each sentence cites the events behind it."""
     from nightshift.control.trace import read_database_events, read_file_events
@@ -948,6 +983,13 @@ def build_parser() -> argparse.ArgumentParser:
     rules_parser.add_argument("--min-incidents", type=int, default=3, help="how often a pair must repeat (default 3)")
     rules_parser.add_argument("--out", default="results/rule_candidates.md")
     rules_parser.set_defaults(func=cmd_rules)
+    lineage_parser = sub.add_parser(
+        "lineage", help="write OpenLineage run events for a run, from its trace (written to a folder, never sent)"
+    )
+    lineage_parser.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
+    lineage_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
+    lineage_parser.add_argument("--out", default="results/openlineage")
+    lineage_parser.set_defaults(func=cmd_lineage)
     report_parser = sub.add_parser("report", help="write the incident report of a run, from its trace alone")
     report_parser.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
     report_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")

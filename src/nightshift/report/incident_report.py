@@ -183,6 +183,19 @@ def build_report(events: Sequence[TraceEvent], incident_id: str, batch_id: str |
                 decided,
                 f"The gate evaluated step {_value(step)} ({_value(args.get('action'))}): {verdict} (rules {rules}).",
             )
+        elif tool == "would_run":
+            line(
+                decided,
+                f"Shadow mode: step {_value(step)} ({_value(args.get('action'))}) was "
+                f"{'allowed' if result.get('gate_allowed') else 'denied'} by the gate (tier {_value(result.get('tier'))}) "
+                "but was not run; nothing was changed.",
+            )
+        elif tool == "shadow_stop":
+            line(
+                ending,
+                "Shadow mode: the run stopped before verifying and publishing, so it changed nothing. "
+                "A person decides whether to run the same batch with shadow mode off.",
+            )
         elif tool == "register_undo":
             line(
                 done,

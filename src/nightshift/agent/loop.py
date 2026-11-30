@@ -104,6 +104,7 @@ class Agent:
             clock=self.clock,
             limits=Limits.from_settings(settings),
             approval_ttl=timedelta(seconds=settings.approval_ttl_seconds),
+            shadow=settings.agent_mode == "shadow",
         )
         self.sleep = sleep
         self.llm = llm or LlmClient(settings, trace=self.trace, idle_guard=self._idle)
@@ -314,6 +315,8 @@ class Agent:
     ) -> Outcome:
         batch = incident.batch_id
         assert batch is not None
+        if self.executor.shadow:
+            return self._shadow_stop(incident, audit, batch)
         recorded_id = incident.incident_id if incident.recorded else None
         self._incident, self._phase = incident, "verify"
         incident.root_causes = root_causes
@@ -374,6 +377,24 @@ class Agent:
             incident, "owner_notice", {"batch_id": batch, "plan_hash": plan.hash}, {"rows_quarantined": int(held[0])}
         )
         self.executor.run_plan(plan, incident)
+
+    def _shadow_stop(self, incident: Incident, audit: AuditResult | None, batch: str) -> Outcome:
+        """Shadow mode ends here: verify and publish would change state, so the run says what it would do and stops."""
+        note = "shadow mode: the steps above are what it would do; nothing was changed"
+        if not incident.recorded:
+            self.trace.append(
+                actor="agent", saw=f"{batch} passed every check", decided="shadow mode: would verify, soak and publish",
+                tool="shadow_stop", args={"batch_id": batch}, result={"changed": False}, outcome="skipped",
+            )  # fmt: skip
+            return Outcome(batch, None, "skipped", note=note)
+        self._emit(
+            incident,
+            "shadow_stop",
+            {"batch_id": batch},
+            {"would": "verify, soak and publish", "changed": False},
+            outcome="skipped",
+        )
+        return self._close(incident, "escalated", audit, note=note)
 
     def _respond_by_default(
         self,

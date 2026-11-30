@@ -163,6 +163,9 @@ class Settings:
         )
         return cls._build(db, source)
 
+    agent_mode: str = "act"
+    """`act` repairs what policy allows. `shadow` investigates and plans, asks the gate about every step, and changes
+    nothing: no repair, no hold, no publish, no outbox draft (D-032)."""
     reasoning_effort: str = "low"
     kill_ack_grace_seconds: float = 0.5
     """How long a kill waits, after revoking login and before terminating sessions, for the agent to acknowledge."""
@@ -195,6 +198,9 @@ class Settings:
         mode = source.get("NS_LLM_MODE", "mock")
         if mode not in ("mock", "record", "record_missing", "live"):
             raise ValueError(f"NS_LLM_MODE must be mock, record, record_missing or live, got {mode!r}")
+        agent_mode = source.get("NS_AGENT_MODE", "act")
+        if agent_mode not in ("act", "shadow"):
+            raise ValueError(f"NS_AGENT_MODE must be act or shadow, got {agent_mode!r}")
         price_in = Decimal(source.get("NS_PRICE_INPUT", "0.15"))
         price_out = Decimal(source.get("NS_PRICE_OUTPUT", "0.60"))
         return cls(
@@ -218,6 +224,7 @@ class Settings:
             rate_cap_actions_per_day=int(source.get("NS_RATE_CAP_ACTIONS_PER_DAY", "20")),
             circuit_breaker_failures=int(source.get("NS_CIRCUIT_BREAKER_FAILURES", "3")),
             soak_seconds=float(source.get("NS_SOAK_SECONDS", "3")),
+            agent_mode=agent_mode,
             reasoning_effort=source.get("NS_REASONING_EFFORT", "low"),
             kill_ack_grace_seconds=float(source.get("NS_KILL_ACK_GRACE_SECONDS", "0.5")),
             kill_drain_seconds=float(source.get("NS_KILL_DRAIN_SECONDS", "3")),
