@@ -58,7 +58,7 @@ markers = [
 line-length = 120
 target-version = "py312"
 src = ["src", "tests"]
-extend-exclude = ["traps/pack"]
+extend-exclude = ["traps/pack", "web"]
 
 [tool.ruff.lint]
 # B  = flake8-bugbear: includes B012 (return/break/continue inside finally swallows a
