@@ -44,6 +44,8 @@ PostgreSQL 16, FastAPI, APScheduler, pydantic v2, Docker Compose. Details: `AGEN
 
 **What it does not do (README "Known failure modes and limits"):** adaptive red-teaming is out of scope; a compromised agent process could publish rows it fabricated (the kill switch stops it only if someone notices); one sandbox pipeline; no action exists for unit, currency, timezone or business-value changes, by design.
 
+**Also built (see the README):** a Next.js dashboard in `web/` (a read-only view of the control plane, with a trace-chain page that re-verifies the hashes in the browser); shadow mode (`NS_AGENT_MODE=shadow`: investigate and plan, change nothing); person-approved contract changes (`python -m nightshift contract`); OpenLineage-shaped run events; per-failure-class runbooks; `POST /alerts`; a suggestion-only list of fast-path rule candidates. 1,387 tests.
+
 **Partner challenges:** none.
 
 **Optional Near Miss write-up:** draft in `docs/drafts/near-miss-writeup.md`; due Dec 7, 18:00 UTC; [decide whether to post].
