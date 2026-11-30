@@ -2,7 +2,7 @@
 
 **The on-call agent for a data pipeline, engineered so it cannot drop your production database.**
 Agentware 2026 · Developer Workflow track · Apache-2.0 · Demo video: **[link goes here before submission]**
-Team: **[names go here before submission]**
+Team: **Hangers**: Lakshya Varshney and Aryan Verma
 
 ```bash
 git clone https://github.com/Lakshya-Varshney/nightshift && cd nightshift
