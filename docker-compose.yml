@@ -18,7 +18,8 @@ x-app-build: &app-build
 
 services:
   db:
-    image: postgres:16-alpine
+    # Pinned to the multi-arch index digest of postgres:16-alpine (amd64 and arm64), for the same reason as the Dockerfile.
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     networks: [agent_net, control_net]
     # reserved_connections keeps slots for ns_control (via pg_use_reserved_connections) so the
     # kill switch can still log in if a runaway agent uses up every normal connection.

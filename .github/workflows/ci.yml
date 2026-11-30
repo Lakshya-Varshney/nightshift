@@ -1,8 +1,17 @@
 name: CI
 
-# What a judge does, on what a judge uses. The first job runs the README's own quick-start block, parsed out of README.md so the two
-# cannot drift apart, on a stock Ubuntu runner from a fresh checkout. Hosted Windows and macOS runners cannot run the Linux compose
-# stack, so those jobs run the Python tests that need no database; do not read them as full-stack runs.
+# What a judge does, on what a judge uses.
+#
+# * linux-readme runs the README's own quick-start block, parsed out of README.md so the two cannot drift apart, on a stock Ubuntu
+#   runner from a fresh checkout, then the whole test suite against the same stack. This is the job that would have caught the
+#   Linux-only bind-mount failure (docs/decisions.md, D-033).
+# * linux-offline repeats the quick-start with the model endpoint and proxies pointed at nothing. It is a SIMULATION of "no network
+#   after the build", not a disconnected machine.
+# * windows and macos run the Python tests that need no database. A hosted runner for those systems cannot run the Linux compose
+#   stack, so read those two as "the code and the tests work there", not "the full stack was run there".
+# * arm64-image builds the image for linux/arm64 under QEMU (Apple Silicon and Graviton judges) so a missing arm64 wheel shows up.
+#
+# The schedule (weekly) is there because a base image, a Compose release or a dependency can change after the code is frozen.
 
 on:
   push:
@@ -10,7 +19,7 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    - cron: "17 5 * * *" # daily: catches base images, Compose or dependency versions drifting after the code froze
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -21,9 +30,9 @@ concurrency:
 
 jobs:
   linux-readme:
-    name: Linux, the README quick-start, verbatim
+    name: Linux, README quick-start, then all tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +63,27 @@ jobs:
           set -o pipefail
           bash quickstart.sh 2>&1 | tee quickstart.log
 
+      - name: The application process is not root, and it can write the bind-mounted folders
+        run: |
+          uid=$(docker compose run --rm --no-deps agent python -c "import os; print(os.getuid())")
+          echo "application uid: $uid"
+          test "$uid" = "10001"
+          docker compose run --rm --no-deps agent python -c "open('/data/traces/.write-probe', 'w').write('ok'); print('wrote /data/traces')"
+          rm -f traces/.write-probe
+
+      - name: The whole test suite, against the stack that is up
+        run: |
+          set -o pipefail
+          source .venv/bin/activate
+          python -m pytest -q -m "not slow" -p no:cacheprovider 2>&1 | tee pytest.log
+
+      - name: Freeze the dependency versions that passed
+        if: always()
+        run: |
+          source .venv/bin/activate 2>/dev/null || true
+          pip freeze --exclude-editable > constraints-linux.txt || true
+          wc -l constraints-linux.txt
+
       - name: Diagnostics on failure
         if: failure()
         run: |
@@ -66,13 +96,133 @@ jobs:
           echo "--- who the container runs as, and what it can write"
           docker compose run --rm --no-deps --entrypoint sh agent -c 'id; ls -lnd /data/*; touch /data/traces/.probe && echo "write ok" || echo "WRITE FAILED"' || true
 
-      - name: Keep what judge printed
+      - name: Keep what the run printed
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: linux-readme-judge
+          name: linux-readme-output
           path: |
             quickstart.log
+            pytest.log
+            constraints-linux.txt
             results/
             tests/trap-pack/RESULTS.md
           if-no-files-found: ignore
+
+  linux-offline:
+    name: Linux, README quick-start with the network pointed at nothing (simulation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NS_LLM_BASE_URL: http://127.0.0.1:9/v1
+      HTTP_PROXY: http://127.0.0.1:9
+      HTTPS_PROXY: http://127.0.0.1:9
+      ALL_PROXY: http://127.0.0.1:9
+      NO_PROXY: localhost,127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and build with the network (the images are built before it is "cut")
+        run: |
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY python3 -m venv .venv
+          source .venv/bin/activate
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY pip install -e ".[dev]"
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY NS_LLM_BASE_URL= docker compose build
+      - name: Bring the stack up and run judge with the model endpoint and proxies dead
+        run: |
+          set -o pipefail
+          source .venv/bin/activate
+          docker compose up -d --wait
+          python -m nightshift judge 2>&1 | tee judge-offline.log
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          docker compose ps -a || true
+          docker compose logs --no-color --tail 60 agent control || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-offline-output
+          path: judge-offline.log
+          if-no-files-found: ignore
+
+  lint:
+    name: Lint and format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+
+  frontend:
+    name: Frontend (lint, build, checks, Playwright snapshot and fixture)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: node ../scripts/check-frontend.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=snapshot --project=fixture --workers=1 --retries=1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-failures
+          path: web/test-results/
+          if-no-files-found: ignore
+
+  windows:
+    name: Windows, Python tests that need no database
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q -m "not slow" -p no:cacheprovider
+
+  macos:
+    name: macOS, Python tests that need no database
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q -m "not slow" -p no:cacheprovider
+
+  arm64-image:
+    name: Image builds for linux/arm64 (Apple Silicon, Graviton)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - name: Build for arm64 (not pushed)
+        run: docker buildx build --platform linux/arm64 --load -t nightshift:arm64 .
+      - name: The entrypoint runs the application as uid 10001 under arm64
+        run: |
+          uid=$(docker run --rm --platform linux/arm64 nightshift:arm64 python -c "import os, nightshift; print(os.getuid())")
+          echo "application uid on arm64: $uid"
+          test "$uid" = "10001"

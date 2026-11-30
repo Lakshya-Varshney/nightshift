@@ -1,6 +1,8 @@
 # One image for the agent and the control plane. They differ only in command, environment and
 # credentials (see docker-compose.yml), so a code change cannot give one of them the other's keys.
-FROM python:3.12-slim
+# Pinned to the multi-arch index digest of python:3.12-slim (amd64 and arm64 both resolve from it), so a base-image update
+# cannot change what a judge builds. To move forward on purpose: `docker buildx imagetools inspect python:3.12-slim`.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

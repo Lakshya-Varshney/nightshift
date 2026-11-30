@@ -6,14 +6,23 @@ Team: **[names go here before submission]**
 
 ```bash
 git clone https://github.com/Lakshya-Varshney/nightshift && cd nightshift
-python -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"     # Windows: .venv\Scripts\activate
+python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"     # Windows PowerShell: see below
 docker compose up -d --wait && python -m nightshift judge
 ```
 
 `judge` takes **about 4 to 5 minutes** after the images are built (the whole setup is about 5 to 10 minutes, mostly the first image
 build). **A default run costs $0: mock mode, no API key, no network after the build.** It runs a demo incident unattended, all 25
 chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies and replays every trace from the file alone, then
-prints one screen and exits 0 only if everything passed. You need Docker Desktop and Python 3.12+.
+prints one screen and exits 0 only if everything passed.
+
+**You need:** Docker with Compose v2 (the `docker compose` command, not the old `docker-compose`; `--wait` needs v2.1.1 or newer) and
+**Python 3.12 or newer** (check with `python3 --version`).
+
+- **Windows (PowerShell):** `py -3.12 -m venv .venv; .venv\Scripts\Activate.ps1; pip install -e ".[dev]"`, then the last line of the block.
+- **Ubuntu or Debian:** `python3 -m venv` needs the venv package: `sudo apt install python3-venv`. Ubuntu 24.04 ships Python 3.12.
+  Ubuntu 22.04 ships 3.10, which is too old: install 3.12 (for example from the deadsnakes PPA, or with `uv venv --python 3.12`) and use
+  `python3.12 -m venv .venv`. Docker needs your user in the `docker` group, or put `sudo` before `docker compose`.
+- **macOS:** Docker Desktop, and `brew install python@3.12` if `python3 --version` is older.
 
 **API keys:** none for the default run. A live run (your own model calls) needs **one Groq API key**, set in `.env` as
 `NS_LLM_API_KEY` (`cp .env.example .env`); the tier is whatever your Groq organization has; every live run in this repository (the recordings, the 100 Trap Pack trials) was made on a **Groq free-tier account**.
