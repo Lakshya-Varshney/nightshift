@@ -77,11 +77,17 @@ def _incident_signature(events: list[dict[str, Any]]) -> tuple[tuple[str, ...], 
 def collect(directory: Path, min_incidents: int = DEFAULT_MIN_INCIDENTS) -> tuple[list[Candidate], int, int]:
     """(candidates, incidents looked at, incidents with a verified model repair), from every `*.jsonl` under `directory`."""
     seen: set[str] = set()
+    flagged: set[str] = set()  # incidents a person called a false alarm or a wrong repair
     groups: dict[tuple[tuple[str, ...], tuple[str, ...]], list[str]] = defaultdict(list)
     looked, repaired = 0, 0
     for path in sorted(directory.rglob("*.jsonl")):
         by_incident: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for event in _events(path):
+            if event.get("tool") == "incident_feedback":  # a person's verdict, written by the control plane
+                said = event.get("args") or {}
+                if said.get("verdict") in ("false_alarm", "wrong_repair"):
+                    flagged.add(f"{said.get('run_id')}/{said.get('incident_id')}")
+                continue
             if event.get("incident_id"):
                 by_incident[f"{event.get('run_id')}/{event['incident_id']}"].append(event)
         for key, events in by_incident.items():
@@ -93,9 +99,10 @@ def collect(directory: Path, min_incidents: int = DEFAULT_MIN_INCIDENTS) -> tupl
             if signature is not None:
                 repaired += 1
                 groups[signature].append(key)
+    kept = {sig: [k for k in keys if k not in flagged] for sig, keys in groups.items()}  # people's flags win
     candidates = [
         Candidate(diagnosis=diagnosis, steps=steps, incidents=tuple(keys), runs=len({k.split("/")[0] for k in keys}))
-        for (diagnosis, steps), keys in sorted(groups.items(), key=lambda item: -len(item[1]))
+        for (diagnosis, steps), keys in sorted(kept.items(), key=lambda item: -len(item[1]))
         if len(keys) >= min_incidents
     ]
     return candidates, looked, repaired

@@ -44,6 +44,8 @@ class Morning:
     pending_approvals: list[dict[str, Any]] = field(default_factory=list)
     breaker_open: bool = False
     unrecorded_calls: int = 0
+    feedback: list[dict[str, Any]] = field(default_factory=list)
+    """People's verdicts on incidents (control events `incident_feedback`): shown, never acted on."""
 
 
 def collect(
@@ -89,6 +91,10 @@ def collect(
             report.instruction_like += int(result.get("instruction_like", 0) or 0)
         elif tool == "kill_ack":
             report.kills += 1
+        elif tool == "incident_feedback":
+            report.feedback.append(
+                {k: str(args.get(k, "")) for k in ("incident_id", "run_id", "verdict", "by", "note")}
+            )
     report.pending_approvals = [
         {"id": r[0], "action": r[1], "plan_hash": str(r[2])[:12]}
         for r in connection.execute(
@@ -146,6 +152,14 @@ def markdown(m: Morning) -> str:
         lines.append(
             "- The circuit breaker is OPEN: automatic repairs are off until someone resets it (`breaker reset`)."
         )
+    if m.feedback:
+        lines += ["", "## What people said about incidents", ""]
+        lines += [
+            f"- `{f['incident_id']}` (run `{f['run_id']}`): {f['verdict'].replace('_', ' ')}, by {f['by']}"
+            + (f" - {f['note']}" if f["note"] else "")
+            for f in m.feedback
+        ]
+        lines += ["", "These change nothing the agent does; they are for the people who tune it."]
     lines += ["", "## What the agent did on its own", ""]
     lines += [f"- {_incident_line(i)}" for i in published] or ["Nothing needed repairing."]
     lines += [

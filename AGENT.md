@@ -26,6 +26,12 @@ The base URL is `NS_LLM_BASE_URL` (default `https://api.groq.com/openai/v1`). An
 code change, but only Groq with the two models above has been recorded and tested. `NS_LLM_API_KEY` may hold several keys separated
 by commas: a 429 or a refused key moves to the next key before any backoff.
 
+## Agent mode (`NS_AGENT_MODE`)
+
+- `act` (default): repairs what policy allows.
+- `shadow`: the model is still called for the reader, diagnoser and planner, so a shadow run spends what a real run spends, and
+  the gate judges every step, but nothing is repaired or published. See README "Shadow mode".
+
 ## Modes (`NS_LLM_MODE`)
 
 - `mock` (default): replays the recorded Groq responses in `src/nightshift/llm/cassettes/`. No key, no network, $0.

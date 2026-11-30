@@ -31,6 +31,9 @@ is wrong but allowed. They are listed with their reasons under "What the guardra
 | A repair needs evidence: a deterministic rule id, or a `supported` hypothesis at confidence 0.7 or more whose every evidence item is the id of a real tool-result trace event of that incident. A model plan can never borrow a deterministic rule id. | `src/nightshift/agent/policy.py` (R4); `src/nightshift/agent/ledger.py`, `build_diagnosis` | `tests/test_gate_v2.py`, `tests/test_model_path.py` |
 | A claim never changes anything: a step that cites or carries a claim id is denied. | `src/nightshift/agent/policy.py` (R9) | `tests/test_gate_v2.py` |
 | Quarantining more than 20% of a batch becomes tier 3 (needs a human). A publish into a critical table needs a passed soak. | `src/nightshift/agent/policy.py`: `BLAST_RADIUS`, R5 | `tests/test_gate_v2.py` |
+| Shadow mode changes nothing: with `NS_AGENT_MODE=shadow` the gate judges every step and the executor traces `would_run` without claiming a key, preparing an undo or running it; the run stops before verify and publish. Prod, quarantine and the outbox are byte-identical after a shadow run. | `src/nightshift/agent/executor.py`: `Executor.shadow` in `run_plan`; `src/nightshift/agent/loop.py`: `_shadow_stop` | `tests/test_shadow_mode.py` |
+| Only a person can add a column alias, and the database checks the evidence: the alias must be a header of that batch's raw file, loaded as an unknown column, with the canonical column missing and both auditor findings present. The agent role has no EXECUTE on the function and no write on the table. | `db/init/09_contract.sql`: `control.add_column_alias`; `src/nightshift/control/contract.py`: `add_alias` | `tests/test_contract.py` |
+| A person's verdict on an incident is written by the control plane and read by no agent code. | `src/nightshift/control/feedback.py`: `record` | `tests/test_feedback.py::test_nothing_in_the_agent_reads_a_verdict` |
 | Budgets, rate caps and a circuit breaker. 25 steps and 600 s per incident, 20 repairs per pipeline per UTC day, 15 model calls and 60,000 tokens per incident, breaker opens after 3 consecutive failed incidents and only `nightshift breaker reset` closes it (a flag the agent cannot write). | `src/nightshift/agent/limits.py` (`Limits`, `load_usage`), `policy.py` (R6), `src/nightshift/llm/budget.py` | `tests/test_limits.py` |
 | Tier 3 actions are never run by the agent. The agent can only write a proposal into the trace; the control plane ingests it after the run's hash chain verifies. | `src/nightshift/agent/actions.py` (tier 3 are proposals); `src/nightshift/control/approvals.py`: `ingest_proposals` | `tests/test_approvals.py` |
 | An approval is bound to the exact plan hash, expires (fail closed, on the database clock), and is consumed once, atomically, before anything runs. A changed plan or action invalidates it. | `src/nightshift/control/approvals.py`: `decide`, `run_approved` | `tests/test_approvals.py` |
@@ -98,6 +101,11 @@ the statement. We have not measured that case separately.
 - **A vanished or unreadable input file** is skipped with a `file_error` trace event (`src/nightshift/agent/loop.py`) and the loop
   carries on; a kill during the reader, diagnosis or plan closes the incident as `stopped` with no draft or outbox entry
   (`tests/test_reliability.py`).
+- **Shadow mode is a view, not a rehearsal.** Each `would_run` verdict is the gate's answer on the state as it is now; a step that depends
+  on an earlier step having run (a publish after a repair) can be judged differently in a real run. A shadow run still loads the file
+  into raw and staging and records an incident, because it cannot audit without them; it never touches prod, quarantine or the outbox.
+- **Contract approval trusts the person.** The database proves the alias is a real header of that batch and that the auditor saw the
+  rename. It cannot know the upstream team agreed it; the approver's name is in the row and in the trace.
 - **A crash during a rollback** can leave a half-undone staging copy that a resumed run then sees as `done`. Resume covers a crash
   during a repair, not during an undo.
 - **A wrong but allowed repair.** The gate checks evidence, tier, blast radius and budgets; it cannot know that a repair the data supports is not

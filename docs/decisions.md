@@ -346,3 +346,23 @@ safely 2 to 3) because a truncated JSON file is untidy, not hostile.
   no database, calls no model and never edits `FAST_PATH_RULES`; `tests/test_rule_candidates.py`). Drafts for the Near Miss write-up and the
   submission form are in `docs/drafts/` and are not posted.
 - **Found by the fresh-clone test:** `judge` exited 0 when pytest was not installed. It now fails, and the README installs `".[dev]"`.
+
+
+## D-032: Extras after the freeze line was lifted (2026-11-30)
+
+The owner said there was time, so the extras listed after the required deliverables were built. Each is its own commit, with `judge`
+(25 of 25, unchanged) and the full suite run first.
+
+- **Shadow mode** (`NS_AGENT_MODE=shadow`, default `act`). `Executor.shadow` makes `run_plan` trace `would_run` after the gate has judged a step,
+  and the loop stops in `_shadow_stop` before verify and publish. It uses the existing outcome `skipped` and incident status `escalated`, so no
+  contract changed. Given up: later steps are judged on the unchanged state.
+- **OpenLineage events** (`python -m nightshift lineage`). Shaped after 2-0-2; the required RunEvent fields were read from the real schema and are
+  checked by `validate`. Not the full schema, so no compliance claim. Written to `results/openlineage/`, never under `traces/` (the rule
+  candidates and `judge` read trace folders).
+- **Contract approval** (`control.add_column_alias`, `python -m nightshift contract`). SECURITY DEFINER, executable by `ns_control` only (not a plain table grant).
+  The alias comes from a file an outsider wrote, so the function proves it is a real header of that batch's receipt, loaded as `col_N`, with both auditor
+  findings present. Needs a fresh volume or the DDL applied by the database superuser: init scripts run once.
+- **Verdicts** (`python -m nightshift feedback`): a `control` trace event; shown in the morning report; flagged incidents are dropped from `rules`. The
+  agent reads nothing from it, so it cannot become a self-tuning path.
+- **Runbooks** (`docs/runbooks/`) and a cited "Where to read next" sentence in the incident report (`CHECK_RUNBOOK`).
+- **Not built:** the hosted read-only demo (needs a paid host the owner has not chosen; the merged frontend's snapshot mode is the token-free view).

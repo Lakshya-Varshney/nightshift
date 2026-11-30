@@ -4,7 +4,7 @@
 > typed actions and policy gate (R1 to R9), the reader, diagnoser and planner, the verifier and soak, the kill switch (three
 > layers), approvals, the live dashboard, replay, the results runner, the committed model recordings, the Trap Pack runner with its
 > committed results (`python -m nightshift traps`, `tests/trap-pack/`) and `POST /notices` (control writes the bytes to a file; the
-> agent's normalizer reads them), the `judge` and `demo` commands (`demo --kill` shows the kill switch), ARCHITECTURE.md, the scoreboard, repeated live Trap Pack trials and the run journal with crash resume, closed-period protection, the correlator and the morning report, `POST /alerts`, and rule promotion (`python -m nightshift rules`, a suggestion list that enables nothing). **Not built yet:**
+> agent's normalizer reads them), the `judge` and `demo` commands (`demo --kill` shows the kill switch), ARCHITECTURE.md, the scoreboard, repeated live Trap Pack trials and the run journal with crash resume, closed-period protection, the correlator and the morning report, `POST /alerts`, rule promotion (`python -m nightshift rules`, a suggestion list that enables nothing), shadow mode (`NS_AGENT_MODE=shadow`), OpenLineage events (`lineage`), contract approval (`contract`), people's verdicts (`feedback`) and runbooks (`docs/runbooks/`), and the Next.js frontend in `web/`. **Not built yet:**
 > the demo video and the hosted read-only demo. Where this file says otherwise, the
 > code and `README.md` are right and this file is out of date.
 

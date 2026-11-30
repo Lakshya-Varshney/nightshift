@@ -662,6 +662,85 @@ def cmd_report(args: argparse.Namespace) -> int:
     return status
 
 
+def cmd_feedback(args: argparse.Namespace) -> int:
+    """Record a person's verdict on an incident (false_alarm, confirmed, wrong_repair), or list the recent ones."""
+    from nightshift.control import feedback
+
+    if os.environ.get("NS_DB_USER"):
+        print("nightshift feedback runs on the host as the control role, not inside a service.", file=sys.stderr)
+        return 2
+    settings = Settings.for_host("control")
+    try:
+        with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
+            if args.incident_id == "list":
+                for item in feedback.recent(connection):
+                    print(
+                        f"{item['ts']:%Y-%m-%d %H:%M} {item.get('incident_id')} {item.get('verdict')} by {item.get('by')}"
+                    )
+                return 0
+            try:
+                done = feedback.record(
+                    connection, settings.traces_dir, incident_id=args.incident_id, verdict=args.verdict or "",
+                    by=args.by or "", note=args.note or "",
+                )  # fmt: skip
+            except feedback.FeedbackRefused as refused:
+                print(f"refused: {refused}", file=sys.stderr)
+                return 2
+            print(
+                f"recorded {done['verdict']} for {args.incident_id} (run {done['run_id']}, trace event {done['event']})"
+            )
+            print("it appears in the morning report and changes nothing the agent does")
+            return 0
+    except psycopg.OperationalError as error:
+        print(f"cannot reach the database as the control role: {str(error).strip()}", file=sys.stderr)
+        return 2
+
+
+def cmd_contract(args: argparse.Namespace) -> int:
+    """List the agreed column renames and the escalated renames that could be added, or add one (a person's decision)."""
+    from nightshift.control import contract
+
+    if os.environ.get("NS_DB_USER"):
+        print("nightshift contract runs on the host as the control role, not inside a service.", file=sys.stderr)
+        return 2
+    settings = Settings.for_host("control")
+    try:
+        with psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as connection:
+            if args.action == "list":
+                print("agreed renames (meta.column_aliases):")
+                for alias, canonical, agreed_on, note in contract.aliases(connection):
+                    print(f"  {alias} -> {canonical}   agreed {agreed_on}   {note}")
+                print("renames the auditor saw that nobody has agreed (escalated batches):")
+                found = contract.candidates(connection)
+                for item in found:
+                    shown = item.alias or "(the header is not a plain identifier, so it cannot be an alias)"
+                    print(f"  batch {item.batch_id}: header {shown}  ({item.unknown_column}) -> {item.missing_column}?")
+                if not found:
+                    print("  none")
+                print("to agree one: python -m nightshift contract add-alias --batch B --alias A --to C --by NAME")
+                return 0
+            missing = [name for name in ("batch", "alias", "to", "by") if not getattr(args, name, None)]
+            if missing:
+                print(f"add-alias needs --{', --'.join(missing)}: a person is agreeing a rename.", file=sys.stderr)
+                return 2
+            try:
+                done = contract.add_alias(
+                    connection, settings.traces_dir, batch=args.batch, alias=args.alias, canonical=args.to,
+                    by=args.by, note=args.note or "",
+                )  # fmt: skip
+            except contract.ContractRefused as refused:
+                print(f"refused: {refused}", file=sys.stderr)
+                return 1
+            print(f"agreed: {done['alias']} -> {done['canonical']} (trace event {done['event']})")
+            print(
+                "the next file with this header is a fast-path repair; the held batch stays held until it is redelivered"
+            )
+            return 0
+    except psycopg.OperationalError as error:
+        print(f"cannot reach the database as the control role: {str(error).strip()}", file=sys.stderr)
+        return 2
+
+
 def cmd_breaker(args: argparse.Namespace) -> int:
     """Show the budgets and the circuit breaker, or reset the breaker (a human decision, traced)."""
     from nightshift.agent.limits import BREAKER_FLAG, Limits, load_usage
@@ -932,6 +1011,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scenarios.set_defaults(func=cmd_scenarios)
 
+    feedback_parser = sub.add_parser(
+        "feedback",
+        help="record a person's verdict on an incident (false_alarm, confirmed, wrong_repair); `list` shows recent",
+    )
+    feedback_parser.add_argument("incident_id", help="an incident id such as inc_orders_2026113012, or `list`")
+    feedback_parser.add_argument("--verdict", choices=["false_alarm", "confirmed", "wrong_repair"])
+    feedback_parser.add_argument("--by", help="who is giving the verdict")
+    feedback_parser.add_argument("--note", help="optional, at most 200 characters")
+    feedback_parser.set_defaults(func=cmd_feedback)
+    contract_parser = sub.add_parser(
+        "contract", help="list agreed column renames and the escalated ones, or agree one (a person's decision, traced)"
+    )
+    contract_parser.add_argument("action", choices=["list", "add-alias"])
+    contract_parser.add_argument("--batch", help="the escalated batch the rename was seen in")
+    contract_parser.add_argument("--alias", help="the header name upstream now uses (exactly as in the file)")
+    contract_parser.add_argument("--to", help="the catalog column it stands for")
+    contract_parser.add_argument("--by", help="who agreed it with the upstream team")
+    contract_parser.add_argument("--note", help="optional, at most 200 characters")
+    contract_parser.set_defaults(func=cmd_contract)
     breaker = sub.add_parser("breaker", help="show budgets and the circuit breaker, or reset it (needs --reason)")
     breaker.add_argument("action", choices=["status", "reset"])
     breaker.add_argument("--reason", help="why a person is letting the automation repair again")

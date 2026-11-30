@@ -211,6 +211,18 @@ file; its first event names the run it continues.
   incident report).
 - **Morning report.** `python -m nightshift morning` (writes `results/morning_report.md`), built only from the trace and the
   approvals table.
+- **Shadow mode.** `NS_AGENT_MODE=shadow` (default `act`): the agent still reads, audits, diagnoses and plans, and the gate still
+  judges every step, but nothing is repaired, held, quarantined, published or drafted. Each step is traced as `would_run`, the run
+  ends with `shadow_stop`, and the report says so. It is how a team can watch it for a week before letting it act. The verdicts are
+  the gate's view of the state as it is, so a later step can differ from what a real run would see.
+- **Contract approval.** An uncontracted rename is held and escalated. After asking the upstream team, a person runs
+  `python -m nightshift contract list` and `contract add-alias --batch B --alias A --to C --by NAME`; the next file with that header
+  is a fast path. The agent cannot do this: a database function checks that the alias is a real header of that batch's file
+  (`db/init/09_contract.sql`).
+- **Verdicts.** `python -m nightshift feedback INCIDENT --verdict false_alarm|confirmed|wrong_repair --by NAME` is recorded by the control
+  plane, shown in the morning report and leaves the incident out of `rules`. Nothing the agent does reads it.
+- **Lineage.** `python -m nightshift lineage latest` writes OpenLineage-shaped run events from a trace ([docs/openlineage.md](docs/openlineage.md)).
+- **Runbooks.** Every incident report ends with a pointer to the page for the checks it saw ([docs/runbooks/](docs/runbooks/README.md)).
 - **Escalations and rate caps:** `escalate` and `request_redelivery` write templated drafts (stating that an automated agent wrote
   them) to the sandbox outbox and never send them; the daily repair cap and the circuit breaker are rule R6.
 
@@ -221,6 +233,9 @@ python -m nightshift verify-trace latest                 # hash chain intact; da
 python -m nightshift replay latest                       # rebuild every decision from the trace: no model call, no write
 python -m nightshift report latest                       # the incident report, built only from the trace
 python -m nightshift scoreboard                          # every scenario 3 times in mock mode: timings, precision, false actions
+python -m nightshift contract list                       # agreed column renames, and escalated ones a person could agree
+python -m nightshift feedback list                       # recent verdicts on incidents
+python -m nightshift lineage latest                      # OpenLineage run events from a trace (written to results/openlineage/)
 python -m nightshift rules                               # fast-path rule candidates from repeated verified repairs (a list; enables nothing)
 python -m nightshift kill --reason "demo"                # stop everything (all three layers)
 python -m nightshift unkill --reason "checked, safe"     # resume; a reason is required and traced

@@ -90,6 +90,35 @@ def _relevant(events: Sequence[TraceEvent], incident_id: str, batch_id: str | No
     return sorted(chosen, key=lambda e: e.seq)
 
 
+CHECK_RUNBOOK = {
+    **dict.fromkeys(
+        (
+            "schema_unknown_column", "schema_missing_column", "schema_contracted_rename", "type_cast_failure",
+            "column_swap_suspected",
+        ),
+        "schema_drift",
+    ),
+    **dict.fromkeys(("duplicate_keys", "stale_reupload", "keys_already_published"), "duplicates"),
+    **dict.fromkeys(
+        (
+            "null_rate_spike", "value_scale_shift", "sentinel_values", "distribution_shift",
+            "unexpected_category_values", "formula_injection",
+        ),
+        "nulls_bad_ranges",
+    ),
+    **dict.fromkeys(
+        (
+            "file_truncated", "file_empty", "file_ragged_rows", "file_unbalanced_quote", "file_bad_delimiter",
+            "file_utf8_bom", "file_unrecognized",
+        ),
+        "truncated_corrupt",
+    ),
+    **dict.fromkeys(("batch_overdue", "timestamps_outside_hour"), "late_missing"),
+    "unknown_reference": "broken_references",
+}  # fmt: skip
+"""Which runbook (docs/runbooks/<name>.md) covers an auditor check."""
+
+
 def build_report(events: Sequence[TraceEvent], incident_id: str, batch_id: str | None) -> Report:
     chosen = _relevant(events, incident_id, batch_id)
     if not chosen:
@@ -101,6 +130,7 @@ def build_report(events: Sequence[TraceEvent], incident_id: str, batch_id: str |
     checked: list[Sentence] = []
     ending: list[Sentence] = []
     human: list[Sentence] = []
+    further: list[Sentence] = []
     outcome = "unknown"
 
     for e in chosen:
@@ -137,6 +167,10 @@ def build_report(events: Sequence[TraceEvent], incident_id: str, batch_id: str |
                     for f in items
                 )
                 line(found, f"The auditor ({tool}) raised {len(items)} finding(s): {described}.")
+                books = list(dict.fromkeys(CHECK_RUNBOOK[f["check"]] for f in items if f.get("check") in CHECK_RUNBOOK))
+                if books and not further:
+                    names = ", ".join(f"docs/runbooks/{b}.md" for b in books)
+                    line(further, f"Runbook for this kind of failure: {names}.")
             else:
                 line(found, f"The auditor ({tool}) found nothing.")
         elif tool == "open_incident":
@@ -273,6 +307,7 @@ def build_report(events: Sequence[TraceEvent], incident_id: str, batch_id: str |
             ("What the verifier checked", checked),
             ("What happened to the batch", ending),
             ("What a human needs to do", human),
+            ("Where to read next", further),
         ],
     )
 
