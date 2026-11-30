@@ -111,18 +111,6 @@ test("replay plays a saved run end to end, is always labelled, and never touches
   expect(reqs.filter((r) => r.includes("/ns/")), "no control-plane request in snapshot mode").toEqual([]);
 });
 
-test("the Trace chain page shows a replayed run as a hash-sealed chain with link marks", async ({ page }) => {
-  await page.goto("/trace?snapshot=incident");
-  await expect(page.getByTestId("replay-controls")).toBeVisible();
-  await page.getByTestId("replay-start").click();
-  await page.getByLabel("Replay speed").selectOption("4");
-  const evs = exampleEvents(exampleFiles[0]);
-  await expect.poll(async () => Number(await page.getByTestId("replay-scrub").inputValue()), { timeout: 30_000 }).toBe(evs.length);
-  await expect(page.getByTestId("chain-link")).toHaveCount(evs.length - 1);
-  await expect(page.getByLabel("prev_hash matches the previous hash")).toHaveCount(evs.length - 1);
-  await expect(page.getByTestId("replay-chain")).toContainText("not recomputed");
-});
-
 test("nothing renders HTML from event content, even in a replay", async ({ page }) => {
   const file = exampleFiles[0];
   const evs = exampleEvents(file);

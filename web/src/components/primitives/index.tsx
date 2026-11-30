@@ -1,5 +1,6 @@
 "use client";
 // Primitives from design/components.md section 1. Every string is rendered as an escaped React text node.
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Glyph, type GlyphName } from "./glyphs";
 import { isTruncated, meterLevel, utcFull, utcTime, hash8 } from "@/lib/api/derive";
@@ -128,11 +129,15 @@ export function HashText({ value }: { value: string }) {
 }
 
 /** A source is shown only when the data has one. `evt <id>`; hash only when the data has a hash. */
-export function SourceChip({ eventId, hash }: { eventId?: string | null; hash?: string | null }) {
+export function SourceChip({ eventId, hash, href }: { eventId?: string | null; hash?: string | null; href?: string }) {
   if (!eventId && !hash) return <span className="text-[12px] text-text-2">no source in API</span>;
   return (
     <span className="inline-flex items-center gap-1 font-mono text-[12px] text-text-2">
-      {eventId ? (
+      {eventId && href ? (
+        <Link href={href} className="rounded-[2px] hover:bg-bg-2 hover:underline" data-testid="source-link">
+          evt {eventId}
+        </Link>
+      ) : eventId ? (
         <button
           type="button"
           className="rounded-[2px] hover:bg-bg-2"

@@ -4,7 +4,8 @@ import { useSearchParam } from "@/lib/use-search-param";
 import { DATA_MODE } from "@/lib/config";
 import { ApprovalsPanel, GateLedger, Hero, SafetyPanel, ScoreboardPanel, TraceList, WithSnapshot, BudgetPanel } from "@/components/panels";
 import { BudgetCompact, EvidencePanel, GateStrip, HypothesisBars, KeyNumerals, SummaryLine } from "@/components/panels/console";
-import { ConsoleTimeline, ReplayChain, ReplayControls, ReplayLabel, ReplayTimeline } from "@/components/timeline";
+import { ConsoleTimeline, ReplayControls, ReplayLabel } from "@/components/timeline";
+import { TraceChainSection } from "@/components/chain";
 import { Empty, Panel } from "@/components/primitives";
 
 export function ConsolePage() {
@@ -67,26 +68,23 @@ export function TracePage() {
   const events = useData((s) => s.events);
   const run = useSearchParam("run");
   return (
-    <WithSnapshot>
-      {() => (
-        <>
-          <Hero>Every step, in order, one after the other.</Hero>
-          <Panel title="Saved runs" right={<ReplayControls />} id="saved-runs">
-            <div className="mb-2 empty:hidden"><ReplayLabel /></div>
-            <ReplayTimeline />
-            <div className="mt-3"><ReplayChain /></div>
-          </Panel>
-          <div className="mt-3" />
-          <Panel title="Trace events" right={`${events.length} events loaded (recent only)`}>
+    <>
+      <Hero>Every step, in order, sealed to the one before it.</Hero>
+      {/* the chain is static evidence: it needs no stack and no snapshot */}
+      <TraceChainSection />
+      <div className="mt-3" />
+      <WithSnapshot>
+        {() => (
+          <Panel title="Snapshot and live trace events" right={`${events.length} events loaded (recent only)`}>
             <p className="mb-2 text-[12px] text-text-2" data-testid="no-hashes-caption">
-              hashes not exposed by the live API
+              hashes not exposed by the live API: these events cannot be verified here, only the recorded runs above can
             </p>
             {run ? <p className="mb-2 text-[12px] text-text-1">filtered to run <span className="font-mono">{run}</span></p> : null}
             <TraceList events={events} runFilter={run} />
           </Panel>
-        </>
-      )}
-    </WithSnapshot>
+        )}
+      </WithSnapshot>
+    </>
   );
 }
 

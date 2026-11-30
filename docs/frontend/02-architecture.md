@@ -85,3 +85,43 @@ browser -> Next (web/) -- rewrite /ns/:path* --> control plane :8088 (unchanged)
 - **Icons:** `scripts/generate-icons.mjs` writes `src/app/icon.svg`, `icon1.png` (32), `apple-icon.png` (180) and `favicon.ico` (16/32/48 PNGs) from one geometry and the token colours, and prints the contrast (bone 15.10:1, agent 7.95:1, tile edge 3.70:1 against the tile). `title.template` is `%s · NightShift`; the home route sets an absolute title because the template does not apply to a page in the layout's own segment. `theme-color` is `--bg-0`. `docs/frontend/icon-preview.html` is the static preview (not an app route).
 - **Fixture control plane:** `web/tests/fixtures/fake-control.mjs` replays responses CAPTURED from the real control plane (a pending approval, which the running stack no longer has). It is not a live stream: every response carries `X-Fixture: captured-response-not-live`. `NS_CONTROL_URL` (tests only) points the proxy at it; `scripts/start-fixture-demo.ps1` runs it; `scripts/screenshot-pending-fixture.mjs` takes screenshots that carry a visible FIXTURE banner.
 - **Test projects:** `snapshot`, `live` (needs the stack and a token), `fixture`, `prod` (against a running production build, default :3300).
+
+## Trace Chain: in-browser hash-chain verification (2026-11-30)
+
+**Result on all 99 events (4 recorded runs): every run verifies.** The browser check, the authoritative `python -m nightshift verify-trace`
+and an independent Node check (the canonical body cut from the line, no canonicaliser) agree. A one-character edit is caught by the
+browser and by `verify-trace` at the same event (seq 4, line 5). Full output: `docs/frontend/verify-trace-result.md`.
+
+- **Evidence bundles:** `scripts/sync-evidence.mjs` copies `traces/examples/*.jsonl` byte for byte into `web/public/evidence/` (sha256
+  checked after writing; the originals are only read), writes `manifest.json` (events, bytes, sha256, head hash per run), and a
+  `.gitattributes` that keeps line endings untouched. `/replay` also reads these copies now.
+- **The check** (`web/src/lib/chain/`): `canonical.ts` mirrors `src/nightshift/canonical.py` (sorted keys by code point, ASCII-only
+  strings with Python's escapes including DEL, plain-decimal numbers, refusal of non-finite numbers and of integers beyond 2^53);
+  `verify.ts` mirrors the file-level `verify-trace`: each line's own hash `sha256(prev_hash + canonical_json(event without hash))`, the
+  line being exactly the canonical JSON of the event, then seq 0..n-1, run id = file stem, genesis `prev_hash`, and every link. Faults are
+  reported in the backend's order and wording ("line N hash does not match its contents"; the UI adds "(seq N-1)").
+- **Proof the canonicalisation matches:** byte-for-byte canonical-form equality on all 99 lines; mutations of the canonicaliser (key
+  order, float formatting, non-ASCII escaping) each make the real data fail; `scripts/verify-canonical-parity.mjs` runs the real
+  `canonical_json` against the browser code on 39 tricky values: 37 identical, 2 integers beyond 2^53 refused by the browser by design.
+- **Honest limits, shown in the UI:** "Browser check. `verify-trace` is the authoritative check." It proves internal consistency, not
+  authorship: a rewrite that re-seals every later hash verifies, which only an anchored head hash exposes (the manifest column; the real
+  anchor is git history or another copy). It does not run the backend's schema validation. The live stream has no hashes, so nothing
+  live is verified (the lower panel says so).
+- **Visual:** the link is a hairline carrying the 8-character `prev_hash`, the only element that changes colour on verification; rows have
+  fixed integer heights (1px rules at fractional positions had anti-aliased unevenly, so identical links looked different). A broken link
+  is a 2px vermilion rule labelled "chain broken at seq N"; later events are neutral and say "unverified after break" once. A re-sealed
+  copy keeps a neutral rail, marks the head, and shows both head hashes.
+- **Tamper demonstration (copy in memory, never the file):** edit only (that event fails its own hash); edit and recompute that event's
+  hash (the next link breaks); edit and re-seal every later hash (verifies internally; head hash differs from the manifest, never green).
+  A sticky "DEMONSTRATION ON A COPY" label; Reset restores the real chain.
+- **Sweep:** 600 ms in total however long the chain, stopping at the first break; instant with reduced motion.
+- **Back-links:** gate rows link to their `evaluate` trace event (`/trace?event=`), trace events link back to the gate row
+  (`/gate#gate-<event id>`, exact ts + incident + action join) and to the approval that cites them (`/gate#approval-<id>`).
+- **Video** `docs/frontend/videos/trace-chain-verify-tamper-1440.webm` (about 45 s, snapshot mode, production build): the all-runs table
+  (4 of 4 verified, 99 events); the chain of run `run-20261129T103631Z-71fe12`; **Verify chain** pressed, links taking their result one
+  after another; event seq 2 opened (stored and recomputed hash, equal); then on a copy, event seq 3: **edit only** (broken at seq 3,
+  later events unverified), Reset; **edit and recompute** (broken at seq 4, the next link), Reset; **edit and re-seal** (every link holds,
+  rail neutral, head hash differs from the committed one), Reset.
+  **The video was recorded before the final visual fixes** (fixed row heights, 2px broken link, neutral re-seal rail, sticky label), so its
+  styling is older than the current page; the behaviour it shows is the same. Per the project rule (no new videos or GIFs), it was not
+  re-recorded: the current visuals are in the `chain-*` screenshots.

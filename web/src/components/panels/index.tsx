@@ -1,7 +1,8 @@
 "use client";
 // Route panels bound to real data (design/components.md section 2). Read-only. Every string is an escaped text node.
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSearchParam } from "@/lib/use-search-param";
 import { useData } from "@/lib/store";
 import { evaluateEventFor, gateWord, remaining, utcFull } from "@/lib/api/derive";
 import type { Approval, GateRow, Snapshot, TraceEvent } from "@/lib/api/schemas";
@@ -149,7 +150,7 @@ export function GateRowView({ row, approvals, events }: { row: GateRow; approval
   const evt = useMemo(() => evaluateEventFor(row, events), [row, events]);
   const pending = w.word === "NEEDS APPROVAL";
   return (
-    <li className={`items-start gap-x-3 gap-y-1 py-1.5 text-[13px] lg:grid lg:grid-cols-[72px_150px_170px_40px_1fr] max-lg:flex max-lg:flex-wrap max-lg:items-center ${pending ? "-mx-3 bg-hold-bg px-3" : ""}`} data-testid="gate-row">
+    <li className={`items-start gap-x-3 gap-y-1 py-1.5 text-[13px] lg:grid lg:grid-cols-[72px_150px_170px_40px_1fr] max-lg:flex max-lg:flex-wrap max-lg:items-center ${pending ? "-mx-3 bg-hold-bg px-3" : ""}`} id={evt ? `gate-${evt}` : undefined} data-testid="gate-row">
       <span className="max-lg:order-1"><TimeStamp iso={row.ts} /></span>
       <Mono className="text-text-0 max-lg:order-2">{row.action}</Mono>
       <Mono className="text-text-1 lg:order-none max-lg:order-3">T{row.tier}</Mono>
@@ -163,7 +164,7 @@ export function GateRowView({ row, approvals, events }: { row: GateRow; approval
       <span className="min-w-0 space-y-1 max-lg:order-5 max-lg:basis-full lg:row-start-1 lg:col-start-5">
         <RuleCell row={row} />
         {row.reason ? <InertText value={row.reason} clamp={2} /> : null}
-        {evt ? <span className="block break-all"><SourceChip eventId={evt} /></span> : null}
+        {evt ? <span className="block break-all"><SourceChip eventId={evt} href={`/trace?event=${encodeURIComponent(evt)}`} /></span> : null}
       </span>
     </li>
   );
@@ -252,7 +253,7 @@ export function ApprovalCard({ a, now }: { a: Approval; now: string }) {
         <dt className="text-text-2">incident</dt><dd><Mono className="text-text-1">{a.incident_id}</Mono></dd>
         <dt className="text-text-2">requested</dt><dd className="text-text-1">{utcFull(a.requested_at)}</dd>
         <dt className="text-text-2">decided by</dt><dd className="text-text-1">{a.decided_by ?? "not decided"}</dd>
-        <dt className="text-text-2">post-check</dt><dd><SourceChip eventId={a.post_check_event_id} /></dd>
+        <dt className="text-text-2">post-check</dt><dd><SourceChip eventId={a.post_check_event_id} href={a.post_check_event_id ? `/trace?event=${encodeURIComponent(a.post_check_event_id)}` : undefined} /></dd>
         {a.note ? (<><dt className="text-text-2">note</dt><dd><InertText value={a.note} /></dd></>) : null}
       </dl>
       <div className="mt-2">
@@ -273,7 +274,7 @@ export function ApprovalCard({ a, now }: { a: Approval; now: string }) {
           {a.evidence.map((e) => (
             <li key={e.id} className="text-[13px]" data-testid="evidence-item">
               <div className="flex flex-wrap items-center gap-2">
-                <SourceChip eventId={e.id} />
+                <SourceChip eventId={e.id} href={`/trace?event=${encodeURIComponent(e.id)}`} />
                 <span className="text-text-1">{e.actor}</span>
                 <Mono className="text-text-1">{e.tool}</Mono>
                 <StateChip word={e.outcome} kind={outcomeKind(e.outcome)} />
@@ -380,7 +381,35 @@ export function SafetyPanel({ s }: { s: Snapshot }) {
 }
 
 export function TraceList({ events, runFilter }: { events: TraceEvent[]; runFilter: string | null }) {
-  const [open, setOpen] = useState<string | null>(null);
+  const wantEvent = useSearchParam("event");
+  const snap = useData((s) => s.snapshot);
+  // undefined = not chosen yet: a deep link (?event=) decides which node is open
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  const open = chosen === undefined ? wantEvent : chosen;
+  const setOpen = setChosen;
+  // event id -> gate row (exact ts + incident_id + action join) and event id -> approval (evidence ids and propose_approval result ids)
+  const gateByEvent = useMemo(() => {
+    const m = new Map<string, true>();
+    for (const row of snap?.gate ?? []) {
+      const id = evaluateEventFor(row, events);
+      if (id) m.set(id, true);
+    }
+    return m;
+  }, [snap, events]);
+  const approvalByEvent = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of [...(snap?.approvals.pending ?? []), ...(snap?.approvals.recent ?? [])]) {
+      for (const ev of a.evidence) m.set(ev.id, a.id);
+      for (const e of events) {
+        const r = e.result as { id?: unknown } | null;
+        if (e.tool === "propose_approval" && r && typeof r === "object" && r.id === a.id) m.set(e.id, a.id);
+      }
+    }
+    return m;
+  }, [snap, events]);
+  useEffect(() => {
+    if (wantEvent) document.getElementById(`trace-evt-${wantEvent}`)?.scrollIntoView({ block: "center" });
+  }, [wantEvent, events.length]);
   const shown = runFilter ? events.filter((e) => e.run_id === runFilter) : events;
   if (shown.length === 0) return <Empty>no events loaded</Empty>;
   return (
@@ -389,7 +418,7 @@ export function TraceList({ events, runFilter }: { events: TraceEvent[]; runFilt
         const header = i === 0 || shown[i - 1].run_id !== e.run_id;
         const isOpen = open === e.id;
         return (
-          <li key={e.id}>
+          <li key={e.id} id={`trace-evt-${e.id}`}>
             {header ? <div className="mt-3 border-b border-line pb-1 font-mono text-[12px] text-text-2">run {e.run_id}</div> : null}
             <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)} className={`grid w-full grid-cols-[28px_72px_88px_240px_1fr] items-center gap-x-3 border-l-2 px-2 py-1 text-left text-[13px] hover:bg-bg-2 ${isOpen ? "border-agent bg-bg-selected" : "border-transparent"}`} style={{ minHeight: "var(--row-h)" }} data-testid="trace-node">
               <Mono className="text-text-2">{e.seq}</Mono>
@@ -405,7 +434,11 @@ export function TraceList({ events, runFilter }: { events: TraceEvent[]; runFilt
             <div className="ml-[12px] h-3 w-px bg-line-strong" aria-hidden />
             {isOpen ? (
               <div className="ml-4 space-y-1 border-l border-line pl-3 pb-2 text-[13px]">
-                <div className="text-[12px]"><SourceChip eventId={e.id} /></div>
+                <div className="flex flex-wrap items-center gap-x-4 text-[12px]">
+                  <SourceChip eventId={e.id} />
+                  {gateByEvent.has(e.id) ? <Link href={`/gate#gate-${e.id}`} className="text-agent underline-offset-2 hover:underline" data-testid="to-gate-row">gate row</Link> : null}
+                  {approvalByEvent.has(e.id) ? <Link href={`/gate#approval-${approvalByEvent.get(e.id)}`} className="text-agent underline-offset-2 hover:underline" data-testid="to-approval">approval</Link> : null}
+                </div>
                 <div><span className="text-text-2">saw </span><InertText value={e.saw} /></div>
                 <div><span className="text-text-2">decided </span><InertText value={e.decided} /></div>
                 <div><span className="text-text-2">args </span><InertText value={e.args} mono /></div>

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 // One saved example run as a JSON array of its trace events. Allowlisted names; read-only.
-const DIR = path.join(process.cwd(), "..", "traces", "examples");
+const DIR = path.join(process.cwd(), "public", "evidence");
 const ALLOWED = /^run-[0-9A-Za-z-]+\.jsonl$/;
 
 export async function GET(_req: Request, ctx: { params: Promise<{ file: string }> }) {

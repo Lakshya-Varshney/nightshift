@@ -85,7 +85,7 @@ test("gate rows: allowed rows say 'checked', denied rows list only the failed ru
 
 test("trace shows every loaded event, no hashes, and says so", async ({ page }) => {
   await open(page, "/trace");
-  await expect(page.getByTestId("no-hashes-caption")).toHaveText("hashes not exposed by the live API");
+  await expect(page.getByTestId("no-hashes-caption")).toContainText("hashes not exposed by the live API");
   await expect(page.getByTestId("trace-node")).toHaveCount(incidentEvents.length);
   await page.getByTestId("trace-node").first().click();
   await expect(page.getByText(/^evt run-/).first()).toBeVisible();

@@ -1,9 +1,9 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-// Index of the saved example traces (traces/examples/*.jsonl, committed at the repo root). READ-ONLY: files are only read.
+// Index of the evidence bundles (web/public/evidence: byte-for-byte copies of traces/examples, made by scripts/sync-evidence.mjs). READ-ONLY.
 // Every count comes from the real files (per run, and tool usage across all runs). Nothing here is typed in by hand.
-const DIR = path.join(process.cwd(), "..", "traces", "examples");
+const DIR = path.join(process.cwd(), "public", "evidence");
 
 export async function GET() {
   let names: string[] = [];
