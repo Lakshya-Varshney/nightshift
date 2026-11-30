@@ -13,6 +13,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 20_000 }, // the first request to a dev server compiles the route
   workers: 1,
+  retries: 1, // full-suite runs on a 6 GB machine stall page loads under memory pressure; a retried pass is reported as "flaky", never hidden
   reporter: [["list"]],
   use: { trace: "off", screenshot: "off", video: "off" }, // project rule: no videos or GIFs; screenshots only
   projects: [
