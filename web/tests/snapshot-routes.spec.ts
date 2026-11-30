@@ -32,7 +32,7 @@ for (const route of ROUTES) {
     await expect(page.getByTestId("source-indicator")).toContainText("recorded");
     await expect(page.getByTestId("agent-state")).toHaveText(incident.agent.state);
     await expect(page.getByTestId("cost-label")).toHaveText(incident.cost.label);
-    await expect(page.getByTestId("hero")).toBeVisible();
+    if (route !== "/") await expect(page.getByTestId("hero")).toBeVisible(); // the Console has the timeline as its one focal point
     await expect(page.getByTestId("operator-toggle")).toHaveCount(0);
     await expect(page.getByTestId("operator-banner")).toHaveCount(0);
     // text-labelled rail with all five routes
@@ -52,8 +52,8 @@ for (const route of ROUTES) {
 
 test("console shows the real incident, ledger, gate and pending approval", async ({ page }) => {
   await open(page, "/");
-  await expect(page.locator("#incident")).toContainText(incident.incident!.id);
-  await expect(page.locator("#incident")).toContainText(incident.incident!.phase);
+  await expect(page.getByTestId("summary-line")).toContainText(incident.incident!.id);
+  await expect(page.getByTestId("summary-line")).toContainText(incident.incident!.phase);
   await expect(page.locator("#ledger")).toContainText("supported");
   await expect(page.getByTestId("gate-row")).toHaveCount(incident.gate.length);
   // the tier 3 denial is derived as NEEDS APPROVAL because a pending approval has the same incident_id + action
@@ -112,9 +112,10 @@ test("a truncated value (string ending in '...') carries the truncation tag", as
 test("empty snapshot shows honest empty states, not placeholders", async ({ page }) => {
   await open(page, "/", "empty");
   expect(empty.incident).toBeNull();
-  await expect(page.locator("#incident")).toContainText("no incident open");
-  await expect(page.locator("#approvals")).toContainText("no pending approvals");
-  await expect(page.locator("#gate")).toContainText("no gate decisions yet");
+  await expect(page.getByTestId("summary-line")).toContainText("No incident is open or recorded");
+  await expect(page.getByTestId("timeline-empty")).toContainText("no events for this incident yet");
+  await expect(page.locator("#idle-note")).toContainText("No incident, hypothesis, gate decision or approval");
+  await expect(page.locator("#budgets")).toBeVisible();
   await expect(page.getByTestId("mode-chip")).toHaveText("NO MODEL");
 });
 

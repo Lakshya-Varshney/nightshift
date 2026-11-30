@@ -1,6 +1,6 @@
 "use client";
 // Agent State Band (design/identity.md 2.3): bound to real /api/state fields. Shown on every route.
-import { useData } from "@/lib/store";
+import { useData, useReplay } from "@/lib/store";
 import { DATA_MODE } from "@/lib/config";
 import { ageText, utcFull } from "@/lib/api/derive";
 import { Glyph } from "@/components/primitives/glyphs";
@@ -32,6 +32,7 @@ const dot: Record<string, string> = { IDLE: "text-ok", WORKING: "text-agent", OF
 export function StateBand() {
   const snap = useData((s) => s.snapshot);
   const conn = useData((s) => s.connection);
+  const replaying = useReplay((s) => s.active);
 
   const source =
     DATA_MODE === "live"
@@ -55,6 +56,12 @@ export function StateBand() {
         <span className="text-[12px] text-text-2">{source.detail}</span>
       </span>
 
+      {replaying ? (
+        <span data-testid="band-replay" className="inline-flex items-center gap-1.5 rounded-[2px] border border-agent bg-agent-bg px-1.5 font-mono text-[12px] text-text-0">
+          <span className="text-agent"><Glyph name="agent" /></span>
+          REPLAY
+        </span>
+      ) : null}
       {snap ? (
         <>
           <span data-testid="agent-state" className="inline-flex items-center gap-1.5 font-medium text-text-0">

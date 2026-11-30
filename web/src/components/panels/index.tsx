@@ -12,7 +12,7 @@ import { Glyph } from "@/components/primitives/glyphs";
 export function Hero({ children }: { children: ReactNode }) {
   return (
     <p className="mb-3 font-serif text-[24px] italic leading-tight text-text-0" data-testid="hero">
-      {children} <span className="font-sans text-[12px] not-italic text-text-2">reference text</span>
+      {children}
     </p>
   );
 }
@@ -73,9 +73,6 @@ export function IncidentCard({ s }: { s: Snapshot }) {
               <dd><StateChip word={inc.last_step.outcome} kind={outcomeKind(inc.last_step.outcome)} /></dd>
             </dl>
           ) : null}
-          <div className="text-[12px]">
-            <SourceChip />
-          </div>
         </div>
       )}
     </Panel>
@@ -152,7 +149,7 @@ export function GateRowView({ row, approvals, events }: { row: GateRow; approval
   const evt = useMemo(() => evaluateEventFor(row, events), [row, events]);
   const pending = w.word === "NEEDS APPROVAL";
   return (
-    <li className={`items-start gap-x-3 gap-y-1 px-2 py-1.5 text-[13px] lg:grid lg:grid-cols-[72px_150px_170px_40px_1fr] max-lg:flex max-lg:flex-wrap max-lg:items-center ${pending ? "bg-hold-bg" : ""}`} data-testid="gate-row">
+    <li className={`items-start gap-x-3 gap-y-1 py-1.5 text-[13px] lg:grid lg:grid-cols-[72px_150px_170px_40px_1fr] max-lg:flex max-lg:flex-wrap max-lg:items-center ${pending ? "-mx-3 bg-hold-bg px-3" : ""}`} data-testid="gate-row">
       <span className="max-lg:order-1"><TimeStamp iso={row.ts} /></span>
       <Mono className="text-text-0 max-lg:order-2">{row.action}</Mono>
       <Mono className="text-text-1 lg:order-none max-lg:order-3">T{row.tier}</Mono>
@@ -166,13 +163,14 @@ export function GateRowView({ row, approvals, events }: { row: GateRow; approval
       <span className="min-w-0 space-y-1 max-lg:order-5 max-lg:basis-full lg:row-start-1 lg:col-start-5">
         <RuleCell row={row} />
         {row.reason ? <InertText value={row.reason} clamp={2} /> : null}
-        <span className="block break-all"><SourceChip eventId={evt} /></span>
+        {evt ? <span className="block break-all"><SourceChip eventId={evt} /></span> : null}
       </span>
     </li>
   );
 }
 
 export function GateLedger({ s, events }: { s: Snapshot; events: TraceEvent[] }) {
+  const missing = s.gate.filter((row) => evaluateEventFor(row, events) === null).length;
   return (
     <Panel title="Gate ledger" right="last 12 decisions, newest first" id="gate">
       {s.gate.length === 0 ? (
@@ -182,6 +180,7 @@ export function GateLedger({ s, events }: { s: Snapshot; events: TraceEvent[] })
           {s.gate.map((row, i) => <GateRowView key={`${row.ts}-${i}`} row={row} approvals={s.approvals} events={events} />)}
         </ul>
       )}
+      {missing > 0 ? <p className="mt-2 text-[12px] text-text-2" data-testid="gate-no-source">no source in API for {missing} of {s.gate.length} rows (their trace events are not loaded)</p> : null}
     </Panel>
   );
 }

@@ -91,3 +91,22 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---- Motion vocabulary (design/motion.md): transform and opacity only, token durations, each runs ONCE for a state change ---- */
+@keyframes ns-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ns-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+/* a node that arrived after first load: 8px slide + fade in, 240ms */
+.ns-enter { animation: ns-enter var(--dur-base) var(--ease-standard) both; }
+/* the newest node's highlight: an overlay that fades out once over 1.2s */
+.ns-highlight { animation: ns-fade-out var(--dur-highlight) var(--ease-standard) forwards; pointer-events: none; }
+/* reduced motion: no travel and no fade; the newest node keeps a STATIC 2px marker instead (state still visible) */
+@media (prefers-reduced-motion: reduce) {
+  .ns-enter { animation: none; }
+  .ns-highlight { animation: none; background: var(--agent) !important; height: 2px; bottom: auto; opacity: 1; }
+}

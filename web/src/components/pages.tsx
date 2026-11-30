@@ -1,31 +1,64 @@
 "use client";
-import { useData } from "@/lib/store";
+import { useData, useReplay } from "@/lib/store";
 import { useSearchParam } from "@/lib/use-search-param";
 import { DATA_MODE } from "@/lib/config";
-import { ApprovalsPanel, BudgetPanel, CostPanel, GateLedger, HypothesisLedger, Hero, IncidentCard, SafetyPanel, ScoreboardPanel, TraceList, WithSnapshot } from "@/components/panels";
-import { Panel } from "@/components/primitives";
+import { ApprovalsPanel, GateLedger, Hero, SafetyPanel, ScoreboardPanel, TraceList, WithSnapshot, BudgetPanel } from "@/components/panels";
+import { BudgetCompact, EvidencePanel, GateStrip, HypothesisBars, KeyNumerals, SummaryLine } from "@/components/panels/console";
+import { ConsoleTimeline, ReplayChain, ReplayControls, ReplayLabel, ReplayTimeline } from "@/components/timeline";
+import { Empty, Panel } from "@/components/primitives";
 
 export function ConsolePage() {
   const events = useData((s) => s.events);
+  const replaying = useReplay((s) => s.active);
   return (
     <WithSnapshot>
-      {(s) => (
+      {(s) => {
+        const idle = !s.incident && s.gate.length === 0 && s.ledger.hypotheses.length === 0 && s.approvals.pending.length + s.approvals.recent.length === 0;
+        return (
         <>
-          <Hero>Nothing happens without a record and a rule.</Hero>
-          <div className="grid gap-3 xl:grid-cols-[1fr_380px]">
-            <div className="space-y-3 min-w-0">
-              <IncidentCard s={s} />
-              <HypothesisLedger s={s} />
-              <GateLedger s={s} events={events} />
-            </div>
-            <div className="space-y-3 min-w-0">
-              <CostPanel s={s} />
-              <BudgetPanel s={s} />
-              <ApprovalsPanel s={s} compact />
-            </div>
+          <SummaryLine s={s} />
+          {/* the one focal point: the incident timeline */}
+          <Panel title="Incident timeline" right={<ReplayControls />} id="timeline">
+            <div className="mb-2 empty:hidden"><ReplayLabel /></div>
+            <ConsoleTimeline />
+          </Panel>
+          {replaying ? (
+            <p className="mt-3 text-[12px] text-text-1" data-testid="replay-scope-note">
+              Everything below is the current {DATA_MODE === "live" ? "live" : "snapshot"} data and is not part of the replay.
+            </p>
+          ) : null}
+          <div data-testid="console-lower">
+            <KeyNumerals s={s} />
+            {idle ? (
+              <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                <Panel title="Nothing to show" id="idle-note">
+                  <Empty>No incident, hypothesis, gate decision or approval has been recorded yet.</Empty>
+                </Panel>
+                <div className="min-w-0 space-y-3">
+                  <BudgetCompact s={s} />
+                  <EvidencePanel />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                  <div className="min-w-0 space-y-3">
+                    <HypothesisBars s={s} />
+                    <GateStrip s={s} />
+                  </div>
+                  <div className="min-w-0 space-y-3">
+                    <BudgetCompact s={s} />
+                    <ApprovalsPanel s={s} compact />
+                    <EvidencePanel />
+                  </div>
+                </div>
+                <div className="mt-3"><GateLedger s={s} events={events} /></div>
+              </>
+            )}
           </div>
         </>
-      )}
+        );
+      }}
     </WithSnapshot>
   );
 }
@@ -38,6 +71,12 @@ export function TracePage() {
       {() => (
         <>
           <Hero>Every step, in order, one after the other.</Hero>
+          <Panel title="Saved runs" right={<ReplayControls />} id="saved-runs">
+            <div className="mb-2 empty:hidden"><ReplayLabel /></div>
+            <ReplayTimeline />
+            <div className="mt-3"><ReplayChain /></div>
+          </Panel>
+          <div className="mt-3" />
           <Panel title="Trace events" right={`${events.length} events loaded (recent only)`}>
             <p className="mb-2 text-[12px] text-text-2" data-testid="no-hashes-caption">
               hashes not exposed by the live API

@@ -20,6 +20,8 @@ type DataState = {
   schemaIssues: string[] | null;
   /** Wall-clock ms of the last snapshot received (live) for the "last snapshot N s ago" text. */
   lastSnapshotAtMs: number | null;
+  /** wall-clock ms at which each event arrived AFTER the first load (absent = loaded with the page, so it does not animate) */
+  freshAt: Record<string, number>;
   connection: Connection;
   setSnapshot: (s: Snapshot) => void;
   addEvent: (e: TraceEvent) => void;
@@ -34,18 +36,19 @@ export const useData = create<DataState>((set) => ({
   events: [],
   schemaIssues: null,
   lastSnapshotAtMs: null,
+  freshAt: {},
   connection: DATA_MODE === "live" ? { kind: "token-needed" } : { kind: "snapshot", label: "", capturedAt: null },
   setSnapshot: (snapshot) => set({ snapshot, lastSnapshotAtMs: Date.now(), schemaIssues: null }),
   addEvent: (e) =>
     set((s) => {
       if (s.events.some((x) => x.id === e.id)) return s;
       const next = [...s.events, e];
-      return { events: next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next };
+      return { events: next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next, freshAt: { ...s.freshAt, [e.id]: Date.now() } };
     }),
-  setEvents: (events) => set({ events }),
+  setEvents: (events) => set({ events, freshAt: {} }),
   setSchemaIssues: (schemaIssues) => set({ schemaIssues }),
   setConnection: (connection) => set({ connection }),
-  reset: () => set({ snapshot: null, events: [], schemaIssues: null, lastSnapshotAtMs: null }),
+  reset: () => set({ snapshot: null, events: [], schemaIssues: null, lastSnapshotAtMs: null, freshAt: {} }),
 }));
 
 /** The control-plane token, in memory only. Never read from env, URL, storage or cookies. */
@@ -93,6 +96,49 @@ export const useOperator = create<OperatorState>((set) => ({
 export function canWrite(s: Pick<OperatorState, "enabled" | "by" | "reason">): boolean {
   return DATA_MODE === "live" && s.enabled && s.by.trim().length > 0 && s.reason.trim().length > 0;
 }
+
+/**
+ * Replay of a SAVED example run (traces/examples). Entirely separate from live data: starting a replay never touches the live
+ * stream, the snapshot or any control-plane endpoint. Steps are paced by a client clock, not real time.
+ */
+export type ReplaySpeed = 1 | 2 | 4;
+type ReplayState = {
+  active: boolean;
+  file: string | null;
+  runId: string | null;
+  events: TraceEvent[];
+  pos: number; // number of events revealed
+  playing: boolean;
+  speed: ReplaySpeed;
+  revealedAt: Record<string, number>;
+  start: (file: string, events: TraceEvent[]) => void;
+  play: () => void;
+  pause: () => void;
+  setSpeed: (s: ReplaySpeed) => void;
+  seek: (n: number) => void;
+  step: () => void;
+  exit: () => void;
+};
+
+const REPLAY_IDLE = { active: false, file: null, runId: null, events: [], pos: 0, playing: false, revealedAt: {} } as const;
+
+export const useReplay = create<ReplayState>((set, get) => ({
+  ...REPLAY_IDLE,
+  events: [],
+  speed: 1,
+  start: (file, events) => set({ active: true, file, runId: events[0]?.run_id ?? null, events, pos: 0, playing: true, revealedAt: {} }),
+  play: () => set((s) => ({ playing: s.pos >= s.events.length ? false : true, pos: s.pos >= s.events.length ? 0 : s.pos, revealedAt: s.pos >= s.events.length ? {} : s.revealedAt })),
+  pause: () => set({ playing: false }),
+  setSpeed: (speed) => set({ speed }),
+  seek: (n) => set((s) => ({ pos: Math.max(0, Math.min(s.events.length, n)), playing: false, revealedAt: {} })),
+  step: () => {
+    const s = get();
+    if (s.pos >= s.events.length) return set({ playing: false });
+    const e = s.events[s.pos];
+    set({ pos: s.pos + 1, revealedAt: { ...s.revealedAt, [e.id]: Date.now() }, playing: s.pos + 1 < s.events.length });
+  },
+  exit: () => set({ ...REPLAY_IDLE, events: [] }),
+}));
 
 type UiState = { paletteOpen: boolean; setPaletteOpen: (o: boolean) => void };
 export const useUi = create<UiState>((set) => ({ paletteOpen: false, setPaletteOpen: (paletteOpen) => set({ paletteOpen }) }));

@@ -10,6 +10,7 @@ import { useTick } from "@/lib/use-tick";
 import { ageText } from "@/lib/api/derive";
 import { KeyHint } from "@/components/primitives";
 import { CommandPalette } from "./command-palette";
+import { ReplayDriver } from "@/components/timeline";
 import { OperatorBanner, OperatorToggle } from "./operator";
 import { StateBand } from "./state-band";
 import { TokenGate } from "./token-gate";
@@ -141,6 +142,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <main className="p-4">{gated ? <TokenGate /> : children}</main>
       </div>
       <CommandPalette />
+      <ReplayDriver />
     </div>
   );
 }

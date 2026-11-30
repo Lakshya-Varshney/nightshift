@@ -181,7 +181,7 @@ export function Metric({ label, value, unit, caption }: { label: string; value: 
 }
 
 /** used / max in mono with a thin bar. Threshold word at 80% and 100%; never a gauge. Bar fill is scaleX, not width. */
-export function Meter({ label, used, max }: { label: string; used: number; max?: number }) {
+export function Meter({ label, used, max, quiet = false }: { label: string; used: number; max?: number; quiet?: boolean }) {
   if (max === undefined) {
     return (
       <div className="flex items-baseline justify-between text-[12px]">
@@ -192,7 +192,8 @@ export function Meter({ label, used, max }: { label: string; used: number; max?:
   }
   const level = meterLevel(used, max);
   const ratio = max > 0 ? Math.min(1, used / max) : 0;
-  const fill = level === "limit" ? "bg-deny" : level === "warn" ? "bg-hold" : "bg-text-1";
+  // `quiet`: nothing is open for a person to act on, so a full bar keeps its word but not the alarm colour (identity rule 1)
+  const fill = quiet ? "bg-text-1" : level === "limit" ? "bg-deny" : level === "warn" ? "bg-hold" : "bg-text-1";
   return (
     <div>
       <div className="flex items-baseline justify-between text-[12px]">
