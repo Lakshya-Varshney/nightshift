@@ -49,7 +49,10 @@ jobs:
           PY
 
       - name: Run it (compose up, then judge)
-        run: bash quickstart.sh 2>&1 | tee quickstart.log
+        # pipefail matters: without it `| tee` returns tee's exit code and a failed quick-start shows a green tick
+        run: |
+          set -o pipefail
+          bash quickstart.sh 2>&1 | tee quickstart.log
 
       - name: Diagnostics on failure
         if: failure()
