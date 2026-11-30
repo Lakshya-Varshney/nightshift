@@ -114,4 +114,4 @@ the statement. We have not measured that case separately.
 
 ## Not built yet (so not claimed)
 
-The alert webhook (`POST /alerts`) and rule promotion. See `README.md` ("Not done yet") and `CLAUDE.md` (build status).
+Nothing from the design is claimed and missing, except the hosted read-only demo. `POST /alerts` (`src/nightshift/control/notice_inbox.py: store_alert`) writes the body unread as a notice file; rule promotion (`src/nightshift/report/rule_candidates.py`) only lists candidates and never edits `FAST_PATH_RULES` (`tests/test_rule_candidates.py`).

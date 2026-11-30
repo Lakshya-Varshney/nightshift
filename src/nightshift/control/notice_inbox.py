@@ -38,13 +38,13 @@ def clean_extension(value: str | None) -> str:
     return extension
 
 
-def write_notice(directory: Path, extension: str, data: bytes) -> Path:
-    """Write `data` as `<directory>/notice-<utc time>-<random>.<extension>` through a `.part` file and one os.replace."""
+def write_notice(directory: Path, extension: str, data: bytes, prefix: str = "notice") -> Path:
+    """Write `data` as `<directory>/<prefix>-<utc time>-<random>.<extension>` through a `.part` file and one os.replace."""
     extension = clean_extension(extension)
     if not data:
         raise NoticeRefused(400, "the notice is empty")
     directory.mkdir(parents=True, exist_ok=True)
-    name = f"notice-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
+    name = f"{prefix}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
     temporary, final = directory / f"{name}.{extension}.part", directory / f"{name}.{extension}"
     try:
         temporary.write_bytes(data)
@@ -55,7 +55,7 @@ def write_notice(directory: Path, extension: str, data: bytes) -> Path:
 
 
 async def store_notice(
-    directory: Path, extension: str, body: AsyncIterator[bytes], declared_length: int | None
+    directory: Path, extension: str, body: AsyncIterator[bytes], declared_length: int | None, prefix: str = "notice"
 ) -> Path:
     """Read the body (capped) and store it unread. Refuses before reading when the declared length is already too big."""
     clean_extension(extension)
@@ -66,4 +66,15 @@ async def store_notice(
         data += chunk
         if len(data) > MAX_NOTICE_BYTES:
             raise NoticeRefused(413, f"a notice may be at most {MAX_NOTICE_BYTES} bytes")
-    return write_notice(directory, extension, bytes(data))
+    return write_notice(directory, extension, bytes(data), prefix)
+
+
+async def store_alert(directory: Path, body: AsyncIterator[bytes], declared_length: int | None) -> Path:
+    """POST /alerts: an alert payload is JSON, stored unread as `alert-*.json` in the notices folder.
+
+    Every text field in it is as untrusted as a notice: the agent's normalizer flattens the string leaves, strips hidden
+    characters and renames unknown keys, exactly as it does for a `.json` notice. An alert never reaches the gate or
+    changes a threshold, and it cannot grant approval. A body that is not valid JSON is still stored: the normalizer
+    falls back to its text path and flags it `truncated_json`, so an alert is never silently dropped.
+    """
+    return await store_notice(directory, "json", body, declared_length, prefix="alert")

@@ -11,7 +11,7 @@ flowchart TB
         T1["new file in ./landing<br/>(polling watcher)"]
         T2["notice in ./notices<br/>or POST /notices (needs the token)"]
         T3["schedule: is the next batch overdue?"]
-        T4["POST /alerts<br/><i>designed, not built</i>"]
+        T4["POST /alerts (needs the token)<br/>stored unread as a .json notice"]
     end
     subgraph L2["2. Untrusted input zone (no tools, no state)"]
         N["normalizer<br/>magic bytes, hidden HTML/CSS, invisible Unicode,<br/>NFKC + casefold, role tokens"]
@@ -114,4 +114,4 @@ stateDiagram-v2
 
 ## Not built
 
-`POST /alerts` (every text field would go through the normalizer like a notice). Rule promotion is a suggestion list only, never self-enabling.
+Nothing from the design is left unbuilt except the hosted read-only demo. `POST /alerts` stores the payload as an `alert-*.json` notice, so every text field goes through the normalizer like any notice. Rule promotion (`python -m nightshift rules`) is a suggestion list only, never self-enabling.

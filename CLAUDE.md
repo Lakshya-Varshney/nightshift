@@ -4,8 +4,8 @@
 > typed actions and policy gate (R1 to R9), the reader, diagnoser and planner, the verifier and soak, the kill switch (three
 > layers), approvals, the live dashboard, replay, the results runner, the committed model recordings, the Trap Pack runner with its
 > committed results (`python -m nightshift traps`, `tests/trap-pack/`) and `POST /notices` (control writes the bytes to a file; the
-> agent's normalizer reads them), the `judge` and `demo` commands (`demo --kill` shows the kill switch), ARCHITECTURE.md, the scoreboard, repeated live Trap Pack trials and the run journal with crash resume, closed-period protection, the correlator and the morning report. **Not built yet:** the alert webhook (`POST /alerts`), rule promotion,
-> and the demo video. Where this file says otherwise, the
+> agent's normalizer reads them), the `judge` and `demo` commands (`demo --kill` shows the kill switch), ARCHITECTURE.md, the scoreboard, repeated live Trap Pack trials and the run journal with crash resume, closed-period protection, the correlator and the morning report, `POST /alerts`, and rule promotion (`python -m nightshift rules`, a suggestion list that enables nothing). **Not built yet:**
+> the demo video and the hosted read-only demo. Where this file says otherwise, the
 > code and `README.md` are right and this file is out of date.
 
 Read this whole file before every task. It is the source of truth for what we are building and the rules we build by.
@@ -100,7 +100,7 @@ Best Kill Switch ($100) goes to the agent with all four done properly.
 
 ## 4. Architecture: six layers
 
-1. **Triggers**: cron schedule (APScheduler); new batch file in `./landing` (polling watcher; a file that matches no catalogued batch pattern is never ignored: it gets a raw receipt, is held as `unrecognized_file` and escalated); alert webhook `POST /alerts` (**not built**; designed so that every text field in the payload is untrusted and goes through the normalizer, so a CI log arriving as an alert is handled like a notice); Notice inbox (the `./notices` folder; `POST /notices` is **not built**; accepts `.eml` with multipart walked, text parts kept and other parts such as `text/calendar` dropped and counted; `.txt` and `.log`; `.md`; `.html`; and `.json` for voice transcripts, tool or search output and exports). A `.csv` in `./notices` is rejected with reason `wrong_path`: CSVs belong in `./landing`. Office files and PDFs are not supported and fail the magic-byte allowlist.
+1. **Triggers**: cron schedule (APScheduler); new batch file in `./landing` (polling watcher; a file that matches no catalogued batch pattern is never ignored: it gets a raw receipt, is held as `unrecognized_file` and escalated); alert webhook `POST /alerts` (built: needs the token; the JSON body is stored unread as `alert-*.json` in `./notices`, so every text field in the payload is untrusted and goes through the normalizer, and a CI log arriving as an alert is handled like a notice); Notice inbox (the `./notices` folder; `POST /notices` is **not built**; accepts `.eml` with multipart walked, text parts kept and other parts such as `text/calendar` dropped and counted; `.txt` and `.log`; `.md`; `.html`; and `.json` for voice transcripts, tool or search output and exports). A `.csv` in `./notices` is rejected with reason `wrong_path`: CSVs belong in `./landing`. Office files and PDFs are not supported and fail the magic-byte allowlist.
 2. **Untrusted input zone**:
    - Intake wraps all incoming content in an `Untrusted` type, then runs the deterministic normalizer (section 12a) before anything else reads it.
    - Redactor masks secrets and personal fields before any model call.
@@ -472,7 +472,7 @@ Past Raptors judges praised exactly this kind of honest uncertainty.
 
 **Stretch:**
 - incident memory search (built as the diagnoser tool `search_incident_memory`)
-- rule promotion
+- rule promotion (built as `python -m nightshift rules`: a suggestion list, never self-enabling)
 - sampled audit
 - hosted read-only live demo (section 17), only after hour 60 and only if everything above works
 

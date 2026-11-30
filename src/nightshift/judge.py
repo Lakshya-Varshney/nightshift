@@ -47,7 +47,7 @@ def _gate_suite() -> tuple[str, bool]:
         return f"could not run: {error}", False
     tail = (done.stdout.strip().splitlines() or [""])[-1]
     if "No module named pytest" in done.stderr:
-        return "not run (pytest is not installed: pip install -e .[dev])", True
+        return 'NOT RUN, so judge fails: pytest is not installed (pip install -e ".[dev]")', False
     passed = done.returncode == 0
     return re.sub(r"\s+in [0-9.]+s.*$", "", tail) + (" (the model is assumed fully fooled)" if passed else ""), passed
 

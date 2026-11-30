@@ -11,7 +11,7 @@
 
 The service runs as ns_control and never has the LLM key.
 
-Who may call it (D-029). Every /api/* route and POST /notices needs a secret TOKEN: a random value made when the service starts
+Who may call it (D-029). Every /api/* route, POST /notices and POST /alerts needs a secret TOKEN: a random value made when the service starts
 (or `NS_CONTROL_TOKEN`), printed once in the service log as a link ending `#token=...`, and never given to the agent
 container. A header check alone is not enough: a process in the agent container can reach the published port through the
 Docker host and forge `Host: 127.0.0.1` and `X-NightShift: 1`, so only a secret the agent cannot read tells the person at
@@ -174,6 +174,22 @@ def create_app(
             return JSONResponse({"ok": False, "error": str(refused)}, status_code=refused.status)
         return JSONResponse(
             {"ok": True, "stored_as": path.name, "note": "the agent will normalize it; nothing is acted on"},
+            status_code=202,
+        )
+
+    @app.post("/alerts")
+    async def post_alert(request: Request) -> JSONResponse:
+        """Alert webhook: a JSON payload stored unread as `alert-*.json`; the agent treats every field as untrusted."""
+        check_origin(request)
+        length = request.headers.get("content-length")
+        try:
+            path = await notice_inbox.store_alert(
+                config.notices_dir, request.stream(), int(length) if length and length.isdigit() else None
+            )
+        except notice_inbox.NoticeRefused as refused:
+            return JSONResponse({"ok": False, "error": str(refused)}, status_code=refused.status)
+        return JSONResponse(
+            {"ok": True, "stored_as": path.name, "note": "the agent will normalize every field; nothing is acted on"},
             status_code=202,
         )
 

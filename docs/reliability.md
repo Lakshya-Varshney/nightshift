@@ -43,3 +43,14 @@ Every row names the test that proves it. The rule behind all of them: a failure 
 - A crash during a rollback is not resumed (SAFETY.md, "What we do not defend against").
 - An aliased `amount` column makes the conservation check fail closed, so that batch is held and never auto-repaired.
 - Mid-incident database loss is covered by crash resume, not by an in-process reconnect loop.
+
+## Fresh-clone and no-network checks (2026-11-30)
+
+- **Fresh clone, README commands only:** `git clone` 1 s; venv and `pip install -e .` 114 s; `docker compose up -d --wait` 14 s (the
+  image layers were cached on this machine, so this is not a cold image build; an earlier cold build took about 35 s); `judge` 262 s.
+  Total about 6.7 minutes. That run found a bug: with `pip install -e .` pytest was missing, the gate-suite step printed "not run" and
+  `judge` still exited 0. The README now installs `".[dev]"` and `judge` fails when the gate suite cannot run
+  (`tests/test_judge_gate_suite.py`).
+- **No network, simulated:** `judge` was run with `NS_LLM_BASE_URL` pointing at a closed local port and `HTTP_PROXY`, `HTTPS_PROXY` and
+  `ALL_PROXY` pointing at one, after the images were built. It passed with the same results and a model cost of $0.0000. This is a
+  simulation, not a disconnected machine: nothing here proves behaviour on a host with its network adapter off.

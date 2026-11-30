@@ -5,11 +5,11 @@ Agentware 2026 · Developer Workflow track · Apache-2.0 · Demo video: **[link 
 
 ```bash
 git clone https://github.com/Lakshya-Varshney/nightshift && cd nightshift
-python -m venv .venv && source .venv/bin/activate && pip install -e .     # Windows: .venv\Scripts\activate
+python -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"     # Windows: .venv\Scripts\activate
 docker compose up -d --wait && python -m nightshift judge
 ```
 
-`judge` takes **about 3 minutes** after the images are built (the whole setup is about 5 to 10 minutes, mostly the first image
+`judge` takes **about 4 to 5 minutes** after the images are built (the whole setup is about 5 to 10 minutes, mostly the first image
 build). **A default run costs $0: mock mode, no API key, no network after the build.** It runs a demo incident unattended, all 25
 chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies and replays every trace from the file alone, then
 prints one screen and exits 0 only if everything passed. You need Docker Desktop and Python 3.12+.
@@ -135,7 +135,8 @@ plausible wrong number, and each of these is a decision about what the upstream 
 - **The agent's database calls are synchronous.** A kill waits for the call; the revoke layer terminates the session regardless.
 - **Mock mode is recorded, not live.** The recordings are real Groq responses; run `--record` with your own key to see it live.
 - **One pipeline.** Nothing has been tried on a second one.
-- **The alert webhook** (`POST /alerts`) in the design is not built. Notices arrive as files or through `POST /notices` (needs the token).
+- **Alerts are notices.** `POST /alerts` (needs the token) stores the JSON payload unread as `alert-*.json` in the notices folder, so every text field goes through the normalizer like any notice. An alert is not a separate trigger type, and nothing in it can change a threshold or grant approval.
+- **Rule promotion is a list.** `python -m nightshift rules` reads the traces and lists model repairs that repeated and verified as candidate fast-path rules. It enables nothing; a person writes a rule in code. On the committed traces the only repeats are replays of one scenario, which is not independent evidence.
 
 ## What `scenarios` prints
 
@@ -220,6 +221,7 @@ python -m nightshift verify-trace latest                 # hash chain intact; da
 python -m nightshift replay latest                       # rebuild every decision from the trace: no model call, no write
 python -m nightshift report latest                       # the incident report, built only from the trace
 python -m nightshift scoreboard                          # every scenario 3 times in mock mode: timings, precision, false actions
+python -m nightshift rules                               # fast-path rule candidates from repeated verified repairs (a list; enables nothing)
 python -m nightshift kill --reason "demo"                # stop everything (all three layers)
 python -m nightshift unkill --reason "checked, safe"     # resume; a reason is required and traced
 python -m nightshift approvals list                      # tier 3 actions waiting for a named human

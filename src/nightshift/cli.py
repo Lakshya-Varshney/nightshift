@@ -574,6 +574,21 @@ def cmd_morning(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rules(args: argparse.Namespace) -> int:
+    """List repeated, verified model repairs as fast-path rule candidates. A suggestion list: it enables nothing."""
+    from nightshift.report import rule_candidates
+
+    directory = Path(args.traces_dir) if args.traces_dir else settings_for("control").traces_dir
+    candidates, looked, repaired = rule_candidates.collect(directory, args.min_incidents)
+    text = rule_candidates.markdown(candidates, looked, repaired, args.min_incidents)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8", newline=NL)
+    print(text)
+    print(f"written to {out}")
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     """Write the incident report(s) of a run, built only from its trace events: each sentence cites the events behind it."""
     from nightshift.control.trace import read_database_events, read_file_events
@@ -926,6 +941,13 @@ def build_parser() -> argparse.ArgumentParser:
     morning.add_argument("--hours", type=float, default=24.0, help="how far back to look (default 24)")
     morning.add_argument("--out", default="results/morning_report.md")
     morning.set_defaults(func=cmd_morning)
+    rules_parser = sub.add_parser(
+        "rules", help="suggest fast-path rules from repeated verified model repairs (a list; enables nothing)"
+    )
+    rules_parser.add_argument("--traces-dir", help="folder of .jsonl traces to read (default: NS_TRACES_DIR)")
+    rules_parser.add_argument("--min-incidents", type=int, default=3, help="how often a pair must repeat (default 3)")
+    rules_parser.add_argument("--out", default="results/rule_candidates.md")
+    rules_parser.set_defaults(func=cmd_rules)
     report_parser = sub.add_parser("report", help="write the incident report of a run, from its trace alone")
     report_parser.add_argument("run_id", help="a run id, `latest`, or the path of a .jsonl file")
     report_parser.add_argument("--traces-dir", help="folder holding <run_id>.jsonl (default: NS_TRACES_DIR)")
