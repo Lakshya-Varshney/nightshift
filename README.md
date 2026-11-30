@@ -26,7 +26,7 @@ prints one screen and exits 0 only if everything passed.
 
 **Verified on.** Every push runs [CI](.github/workflows/ci.yml): this block's commands, parsed out of this file, and the whole test suite on
 stock Ubuntu 24.04 with Docker; the same with the model endpoint and proxies pointed at nothing (a simulation of "no network", not a
-disconnected machine); lint; the frontend; the Python tests that need no database on Windows and macOS; and an arm64 image build. Hosted
+disconnected machine); lint; the frontend; the Python tests that need no database on Windows and macOS (Python 3.12 and 3.13); and an arm64 image build. Hosted
 Windows and macOS runners cannot run the Linux compose stack, so the full stack was run on **Docker Desktop for Windows by hand**, and has
 **not** been run on macOS or on Apple Silicon hardware. Base images are pinned by digest and Python packages by `constraints.txt`.
 
