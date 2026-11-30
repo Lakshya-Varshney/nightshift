@@ -47,7 +47,7 @@ npx playwright test --project=snapshot --project=fixture    # no stack needed; a
 NS_TEST_TOKEN_FILE=<file with the token> npx playwright test --project=live   # needs the running stack
 ```
 
-At the last run on `main`: 93 snapshot and fixture tests passed; 8 live tests passed and 1 skipped (it needs a pending approval).
+At the last run on `main`: 103 snapshot and fixture tests passed (10 of them for the write controls); 8 live tests passed and 1 skipped (it needs a pending approval).
 The in-browser SHA-256 chain check and `python -m nightshift verify-trace` agree on all seven committed example runs.
 
 ## Where things are

@@ -1,7 +1,7 @@
 """The control plane's HTTP API: the live state and stream, the kill endpoint and the approvals (CLAUDE.md section 12).
 
 The dashboard is the separate Next.js app in `web/` (the `web` compose service, port 3000). It reads this API through a same-origin
-proxy and cannot change anything; `python -m nightshift kill`, `unkill` and `approvals` are the write paths a person uses.
+proxy and changes nothing unless its Operator mode is on (D-036); `python -m nightshift kill`, `unkill` and `approvals` are the same write paths from a terminal.
 
     GET  /                          a one-line pointer to the dashboard (no page is served from here)
     GET  /api/state                 one snapshot of everything the dashboard shows

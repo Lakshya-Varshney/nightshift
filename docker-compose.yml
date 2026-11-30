@@ -1,4 +1,4 @@
-# NightShift: three services with separate credentials.
+# NightShift: four services (the dashboard is the fourth); the agent and control keep separate credentials.
 #   db       Postgres 16, host port 5433.
 #   agent    runs triggers and the agent core. Role ns_agent. The only service that gets the LLM key.
 #   control  FastAPI control plane (an API; no page). Role ns_control. Never gets the LLM key.

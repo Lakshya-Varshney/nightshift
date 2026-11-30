@@ -17,8 +17,8 @@ used. `NS_REASONING_EFFORT` (default `low`) is sent on every call.
 ## Stack
 
 Python 3.12+, PostgreSQL 16 (psycopg 3), FastAPI and uvicorn for the control plane, APScheduler for the arrival check and the demo's
-schedule, pydantic v2 for every contract, the `openai` client pointed at Groq, Docker Compose for three services (`db`, `agent`,
-`control`; the agent and control plane share no network). Tests: pytest, hypothesis, ruff. All data is synthetic (Faker, fixed seed).
+schedule, pydantic v2 for every contract, the `openai` client pointed at Groq, Docker Compose for four services (`db`, `agent`,
+`control`, `web`; the agent and control plane share no network, and `web` is the read-only dashboard). Tests: pytest, hypothesis, ruff. All data is synthetic (Faker, fixed seed).
 
 ## Providers and base URL
 
