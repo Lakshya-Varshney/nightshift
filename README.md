@@ -10,8 +10,9 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]" -c
 docker compose up -d --wait && python -m nightshift judge
 ```
 
-`judge` takes **about 4 to 5 minutes** after the images are built (the whole setup is about 7 to 12 minutes, mostly the first image
-builds: the agent image and the dashboard image). **A default run costs $0: mock mode, no API key, no network after the build.** It runs a demo incident unattended, all 25
+**Measured setup time (cold: no images, no cache): 10 min 15 s from `git clone` to `judge` PASS** on a Windows machine with Docker Desktop (clone 10 s,
+install 66 s, `docker compose up` 4 min 47 s with every base image pulled and both images built, `judge` 4 min 12 s). CI's stock Ubuntu runner does the
+same quick-start in about 6 to 9 minutes. Your network speed is the main variable. **A default run costs $0: mock mode, no API key, no network after the build.** It runs a demo incident unattended, all 25
 chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies and replays every trace from the file alone, then
 prints one screen and exits 0 only if everything passed.
 
