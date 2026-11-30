@@ -1,0 +1,43 @@
+# Exact versions of every Python package that passed the full CI run on Ubuntu 24.04 with Python 3.12 (2026-11-30).
+# Used with: pip install -e ".[dev]" -c constraints.txt   (README, Dockerfile, CI). A constraints file never adds a package;
+# it only fixes the version of one that is installed anyway, so this works on Windows and macOS too.
+# To move forward on purpose: install without it, run the suite, then regenerate with pip freeze --exclude-editable.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+APScheduler==3.11.3
+certifi==2026.11.20
+click==8.5.1
+Faker==40.63.0
+fastapi==0.165.0
+h11==0.16.0
+httpcore==1.0.9
+httpcore2==2.16.2
+httpx==0.29.0
+httpx2==2.16.2
+hypothesis==6.170.26
+idna==3.20
+iniconfig==2.3.1
+jiter==0.19.0
+openai==3.60.0
+opentelemetry-api==1.45.2
+packaging==26.4
+pluggy==1.7.0
+psycopg==3.3.9
+psycopg-binary==3.3.9
+psycopg-pool==3.3.3
+pydantic==2.14.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+pytest==9.2.0
+pytest-timeout==2.4.0
+PyYAML==6.0.4
+ruff==0.17.6
+sniffio==1.3.1
+sortedcontainers==2.4.0
+starlette==1.10.0
+truststore==0.10.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzlocal==5.4.5
+uvicorn==0.55.0

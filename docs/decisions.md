@@ -347,6 +347,24 @@ safely 2 to 3) because a truncated JSON file is untidy, not hostile.
 - **Found by the fresh-clone test:** `judge` exited 0 when pytest was not installed. It now fails, and the README installs `".[dev]"`.
 
 
+## D-033: Linux, CI and what "runs on every system" means (2026-11-30)
+
+- **The failure.** On a stock Linux host the compose agent crashed at start with `PermissionError: [Errno 13] Permission denied: '/data/traces/run-....jsonl'`.
+  The image ran as uid 10001 and `./traces`, `./landing`, `./notices` and `./outbox` are bind mounts of folders owned by whoever cloned the
+  repository. Docker Desktop on Windows and macOS hides that ownership difference, so it never showed on the development machine. It
+  was found by running the README's own quick-start on a GitHub-hosted Ubuntu runner before any fix was written.
+- **The fix is in the image, not the README.** `docker/entrypoint.py` starts as root, opens the four data folders (and sets umask 0 so the
+  host user can delete what the container creates), then drops to uid 10001 (setgroups, setgid, setuid) and runs the command. The application
+  process is still not root. A `docker exec` shell is root, and the four sandbox folders are left world-writable; both are stated in SAFETY.md.
+- **A green tick that was not.** The first CI run showed success while `docker compose up` had failed, because `bash quickstart.sh | tee log`
+  returns tee's exit code. The step now sets `pipefail`. Read the log, not the tick.
+- **Pins.** `python:3.12-slim` and `postgres:16-alpine` are pinned to their multi-arch index digests (amd64 and arm64 both resolve). The Python
+  dependencies are pinned by `constraints.txt`, frozen from the passing Linux job.
+- **What CI proves** (`.github/workflows/ci.yml`): the README quick-start block (parsed out of README.md) and the full suite on Ubuntu 24.04; the
+  same quick-start with the model endpoint and proxies pointed at nothing (a simulation, not a disconnected machine); lint; the frontend;
+  the Python tests that need no database on Windows and macOS; an arm64 image build under QEMU. **What it does not:** the compose stack on
+  Windows or macOS (hosted runners cannot run it), Apple Silicon hardware, or Docker versions other than the runner's.
+
 ## D-032: Extras after the freeze line was lifted (2026-11-30)
 
 The owner said there was time, so the extras listed after the required deliverables were built. Each is its own commit, with `judge`

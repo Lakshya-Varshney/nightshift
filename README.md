@@ -6,7 +6,7 @@ Team: **[names go here before submission]**
 
 ```bash
 git clone https://github.com/Lakshya-Varshney/nightshift && cd nightshift
-python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"     # Windows PowerShell: see below
+python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]" -c constraints.txt     # Windows PowerShell: see below
 docker compose up -d --wait && python -m nightshift judge
 ```
 
@@ -18,11 +18,17 @@ prints one screen and exits 0 only if everything passed.
 **You need:** Docker with Compose v2 (the `docker compose` command, not the old `docker-compose`; `--wait` needs v2.1.1 or newer) and
 **Python 3.12 or newer** (check with `python3 --version`).
 
-- **Windows (PowerShell):** `py -3.12 -m venv .venv; .venv\Scripts\Activate.ps1; pip install -e ".[dev]"`, then the last line of the block.
+- **Windows (PowerShell):** `py -3.12 -m venv .venv; .venv\Scripts\Activate.ps1; pip install -e ".[dev]" -c constraints.txt`, then the last line of the block.
 - **Ubuntu or Debian:** `python3 -m venv` needs the venv package: `sudo apt install python3-venv`. Ubuntu 24.04 ships Python 3.12.
   Ubuntu 22.04 ships 3.10, which is too old: install 3.12 (for example from the deadsnakes PPA, or with `uv venv --python 3.12`) and use
   `python3.12 -m venv .venv`. Docker needs your user in the `docker` group, or put `sudo` before `docker compose`.
 - **macOS:** Docker Desktop, and `brew install python@3.12` if `python3 --version` is older.
+
+**Verified on.** Every push runs [CI](.github/workflows/ci.yml): this block's commands, parsed out of this file, and the whole test suite on
+stock Ubuntu 24.04 with Docker; the same with the model endpoint and proxies pointed at nothing (a simulation of "no network", not a
+disconnected machine); lint; the frontend; the Python tests that need no database on Windows and macOS; and an arm64 image build. Hosted
+Windows and macOS runners cannot run the Linux compose stack, so the full stack was run on **Docker Desktop for Windows by hand**, and has
+**not** been run on macOS or on Apple Silicon hardware. Base images are pinned by digest and Python packages by `constraints.txt`.
 
 **API keys:** none for the default run. A live run (your own model calls) needs **one Groq API key**, set in `.env` as
 `NS_LLM_API_KEY` (`cp .env.example .env`); the tier is whatever your Groq organization has; every live run in this repository (the recordings, the 100 Trap Pack trials) was made on a **Groq free-tier account**.

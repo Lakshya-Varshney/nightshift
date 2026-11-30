@@ -11,9 +11,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md LICENSE constraints.txt ./
 COPY src ./src
-RUN pip install .
+RUN pip install -c constraints.txt .
 
 RUN useradd --uid 10001 --create-home nightshift \
     && mkdir -p /data/landing /data/notices /data/outbox /data/traces \

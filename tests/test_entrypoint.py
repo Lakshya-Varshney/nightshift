@@ -34,17 +34,19 @@ def load() -> ModuleType:
 @posix_only
 def test_open_up_makes_folders_and_files_writable_by_anyone_and_leaves_symlinks_alone(tmp_path: Path) -> None:
     entry = load()
-    (tmp_path / "archive").mkdir(mode=0o700)
-    owned = tmp_path / "archive" / "orders.csv"
+    folder = tmp_path / "data"
+    folder.mkdir()
+    (folder / "archive").mkdir(mode=0o700)
+    owned = folder / "archive" / "orders.csv"
     owned.write_text("x", encoding="utf-8")
     owned.chmod(0o600)
     target = tmp_path / "outside.txt"
     target.write_text("keep", encoding="utf-8")
     target.chmod(0o600)
-    (tmp_path / "link").symlink_to(target)
-    assert entry.open_up(str(tmp_path)) == 0
-    assert stat.S_IMODE(tmp_path.stat().st_mode) & 0o777 == 0o777
-    assert stat.S_IMODE((tmp_path / "archive").stat().st_mode) == 0o777
+    (folder / "link").symlink_to(target)  # points OUT of the folder that is opened up
+    assert entry.open_up(str(folder)) == 0
+    assert stat.S_IMODE(folder.stat().st_mode) & 0o777 == 0o777
+    assert stat.S_IMODE((folder / "archive").stat().st_mode) == 0o777
     assert stat.S_IMODE(owned.stat().st_mode) == 0o666
     assert stat.S_IMODE(target.stat().st_mode) == 0o600, "a symlink is never followed out of the folder"
 

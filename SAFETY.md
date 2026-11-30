@@ -101,6 +101,9 @@ the statement. We have not measured that case separately.
 - **A vanished or unreadable input file** is skipped with a `file_error` trace event (`src/nightshift/agent/loop.py`) and the loop
   carries on; a kill during the reader, diagnosis or plan closes the incident as `stopped` with no draft or outbox entry
   (`tests/test_reliability.py`).
+- **The container starts as root for a moment.** `docker/entrypoint.py` opens the four bind-mounted sandbox folders (a Linux host needs that),
+  then drops to uid 10001 before the application runs. A `docker exec` shell is root, and those folders end up world-writable. They hold only
+  synthetic data and the trace files; the database roles, not file permissions, are what guard `prod`.
 - **Shadow mode is a view, not a rehearsal.** Each `would_run` verdict is the gate's answer on the state as it is now; a step that depends
   on an earlier step having run (a publish after a repair) can be judged differently in a real run. A shadow run still loads the file
   into raw and staging and records an incident, because it cannot audit without them; it never touches prod, quarantine or the outbox.

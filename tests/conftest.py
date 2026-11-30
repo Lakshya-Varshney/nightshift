@@ -42,7 +42,12 @@ def database() -> None:
         with psycopg.connect(Settings.for_host("admin").db.conninfo(), connect_timeout=3, autocommit=True) as admin:
             restore_agent(admin)  # a run that was interrupted during a kill test must not poison this one
     except psycopg.OperationalError as error:
-        pytest.skip(f"database not reachable ({str(error).strip()}); run: docker compose up -d --wait db")
+        message = f"database not reachable ({str(error).strip()}); run: docker compose up -d --wait db"
+        if os.environ.get(
+            "NS_REQUIRE_DB"
+        ):  # CI sets this on the job that has the stack: a missing database must fail, not skip
+            pytest.fail(message)
+        pytest.skip(message)
 
 
 @pytest.fixture(scope="session")
@@ -73,7 +78,7 @@ def _reusable(connection: psycopg.Connection) -> bool:
 
 @pytest.fixture
 def connect(
-    request: pytest.FixtureRequest, _idle_connections: dict[str, list[psycopg.Connection]]
+    request: pytest.FixtureRequest, _idle_connections: dict[str, list[psycopg.Connection]], database: None
 ) -> Iterator[Callable[..., psycopg.Connection]]:
     """connect(role, autocommit=True) gives a connection as ns_admin, ns_agent or ns_control."""
     fresh = request.node.get_closest_marker("fresh_connections") is not None
