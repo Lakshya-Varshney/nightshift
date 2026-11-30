@@ -1,0 +1,9 @@
+{
+ "label": "empty",
+ "captured_at": "2026-11-29T20:48:11.656Z",
+ "source": "control plane GET /api/state and GET /api/events (existing endpoints, unmodified)",
+ "state_now": "2026-11-29T20:31:31.016578+00:00",
+ "event_counts": {},
+ "scan": "clean (scripts/capture-snapshots.mjs)",
+ "note": "converted from a recorded SSE stream and a /api/state response"
+}

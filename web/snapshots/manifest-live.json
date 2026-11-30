@@ -1,0 +1,12 @@
+{
+ "label": "live",
+ "captured_at": "2026-11-29T20:48:18.432Z",
+ "source": "control plane GET /api/state and GET /api/events (existing endpoints, unmodified)",
+ "state_now": "2026-11-29T20:48:12.229776+00:00",
+ "event_counts": {
+  "snapshot": 3,
+  "trace": 33,
+  "end": 1
+ },
+ "scan": "clean (scripts/capture-snapshots.mjs)"
+}

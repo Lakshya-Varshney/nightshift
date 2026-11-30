@@ -1,0 +1,75 @@
+{
+ "now": "2026-11-29T20:31:31.016578+00:00",
+ "mode": "none",
+ "agent": {
+  "state": "IDLE",
+  "sessions": 3,
+  "last_event_age_s": 11.4,
+  "run_id": "run-20261129T203107Z-fcea33"
+ },
+ "kill": {
+  "killed": false,
+  "flag": "off",
+  "by": null,
+  "reason": null
+ },
+ "incident": null,
+ "ledger": {
+  "hypotheses": [],
+  "conflicts": [],
+  "unknown": false
+ },
+ "gate": [],
+ "cost": {
+  "calls": 0,
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "usd": 0,
+  "mock": false,
+  "replayed_calls": 0,
+  "live_calls": 0,
+  "label": "$0.0000 so far",
+  "per_incident": [],
+  "lifetime": {
+   "calls": 0,
+   "usd": 0,
+   "tokens_in": 0,
+   "tokens_out": 0,
+   "mock": false
+  }
+ },
+ "budgets": {
+  "steps": {
+   "used": 0,
+   "max": 25
+  },
+  "model_calls": {
+   "used": 0,
+   "max": 15
+  },
+  "tokens": {
+   "used": 0,
+   "max": 60000
+  },
+  "seconds": {
+   "used": 0,
+   "max": 600
+  },
+  "repairs_today": {
+   "used": 0,
+   "max": 20
+  },
+  "breaker": {
+   "failures": 0,
+   "limit": 3,
+   "open": false
+  }
+ },
+ "approvals": {
+  "pending": [],
+  "recent": []
+ },
+ "scoreboard": {
+  "incidents": 0
+ }
+}
