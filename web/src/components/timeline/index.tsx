@@ -322,6 +322,9 @@ export function ReplayControls() {
           <button type="button" data-testid="replay-playpause" onClick={() => (playing ? useReplay.getState().pause() : useReplay.getState().play())} className="rounded-[2px] border border-line-strong px-2 py-0.5 text-text-0 hover:bg-bg-2">
             {playing ? "Pause" : pos >= total ? "Replay again" : "Play"}
           </button>
+          <span className="text-text-2" data-testid="replay-pacing" title="one event per tick; the tick is 700 ms divided by the speed">
+            recorded run, 1 event per tick (not real time)
+          </span>
           <label className="inline-flex items-center gap-1 text-text-1">
             speed
             <select

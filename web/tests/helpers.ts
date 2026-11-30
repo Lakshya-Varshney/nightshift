@@ -15,4 +15,4 @@ export function readSnapshot(name: string): unknown {
   return JSON.parse(readFileSync(path.join(process.cwd(), "snapshots", name), "utf8"));
 }
 
-export const ROUTES = ["/", "/trace", "/gate", "/safety", "/report"] as const;
+export const ROUTES = ["/", "/console", "/trace", "/gate", "/safety", "/report"] as const;

@@ -110,3 +110,6 @@ body {
   .ns-enter { animation: none; }
   .ns-highlight { animation: none; background: var(--agent) !important; height: 2px; bottom: auto; opacity: 1; }
 }
+
+/* native range controls use the token colour, not the browser default */
+input[type="range"] { accent-color: var(--agent); }

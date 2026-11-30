@@ -65,18 +65,25 @@ export function useLiveSource() {
         return;
       }
       d.setSnapshot(check.snapshot);
+      // The control plane sends snapshot, then the backlog traces, then the next snapshot. Traces before the second snapshot of a
+      // connection are the replayed backlog, not new activity.
+      let snapshotsSeen = 0;
       await runStream(
         token,
         {
-          onStatus: (status, info) => d.setConnection({ kind: "live", status, attempt: info.attempt, detail: info.detail }),
+          onStatus: (status, info) => {
+            if (status === "connected") snapshotsSeen = 0;
+            d.setConnection({ kind: "live", status, attempt: info.attempt, detail: info.detail });
+          },
           onEvent: (event, data) => {
             if (event === "snapshot") {
+              snapshotsSeen += 1;
               const p = parseSnapshot(data);
               if (p.ok) d.setSnapshot(p.value);
               else d.setSchemaIssues(p.issues);
             } else if (event === "trace") {
               const p = parseTrace(data);
-              if (p.ok) d.addEvent(p.value);
+              if (p.ok) d.addEvent(p.value, snapshotsSeen >= 2);
               else d.setSchemaIssues(p.issues);
             }
           },

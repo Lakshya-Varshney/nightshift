@@ -12,7 +12,7 @@ test("the approval node shows the real status; an expired approval has no countd
   const mine = [...direct.approvals.pending, ...direct.approvals.recent].filter((a: { incident_id: string }) => a.incident_id === inc);
   test.skip(mine.length === 0, "the running stack has no approval for its newest incident right now");
 
-  await page.goto("/");
+  await page.goto("/console");
   await page.getByTestId("token-input").fill(token!);
   await page.getByTestId("token-submit").click();
   await expect(page.getByTestId("summary-line")).toBeVisible();
@@ -25,7 +25,8 @@ test("the approval node shows the real status; an expired approval has no countd
   // a budget at its limit on a CLOSED incident is a number to read, not an alarm (the live API reports seconds far above its max)
   if (!direct.incident.open && direct.budgets.seconds.used >= direct.budgets.seconds.max) {
     const bar = page.locator("#budgets [role=meter][aria-label=seconds]").locator("div");
-    await expect(page.locator("#budgets")).toContainText("at limit");
+    await expect(page.locator("#budgets")).toContainText("over limit");
+    await expect(page.locator("#budgets")).toContainText("value reported by the API");
     expect(await bar.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe("rgb(228, 98, 74)");
   }
   const expired = mine.filter((m: { status: string }) => m.status === "expired").length;

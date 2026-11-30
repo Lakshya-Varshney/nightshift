@@ -42,7 +42,11 @@
     ".next-demo-snapshot/types/**/*.ts",
     ".next-demo-snapshot/dev/types/**/*.ts",
     ".next-demo-live/types/**/*.ts",
-    ".next-demo-live/dev/types/**/*.ts"
+    ".next-demo-live/dev/types/**/*.ts",
+    ".next-fixture/types/**/*.ts",
+    ".next-fixture/dev/types/**/*.ts",
+    ".next-demo-fixture/types/**/*.ts",
+    ".next-demo-fixture/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

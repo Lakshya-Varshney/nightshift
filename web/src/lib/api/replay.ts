@@ -11,7 +11,7 @@ const RunSchema = z.looseObject({
   last_ts: z.string().nullable(),
   incident_id: z.string().nullable(),
 });
-const IndexSchema = z.looseObject({ runs: z.array(RunSchema), events: z.number() });
+const IndexSchema = z.looseObject({ runs: z.array(RunSchema), events: z.number(), tools: z.record(z.string(), z.number()).optional() });
 export type ReplayRun = z.infer<typeof RunSchema>;
 export type ReplayIndex = z.infer<typeof IndexSchema>;
 

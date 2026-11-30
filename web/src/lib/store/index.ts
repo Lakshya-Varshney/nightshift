@@ -24,12 +24,16 @@ type DataState = {
   freshAt: Record<string, number>;
   connection: Connection;
   setSnapshot: (s: Snapshot) => void;
-  addEvent: (e: TraceEvent) => void;
+  /** `fresh` false = part of the backlog the stream replays on connect: shown, but not counted as new activity and not animated */
+  addEvent: (e: TraceEvent, fresh?: boolean) => void;
   setEvents: (e: TraceEvent[]) => void;
   setSchemaIssues: (i: string[] | null) => void;
   setConnection: (c: Connection) => void;
   reset: () => void;
 };
+
+/** Wall-clock ms when this page's scripts started: the start of the "since page load" window. */
+export const PAGE_LOADED_AT = typeof window === "undefined" ? 0 : Date.now();
 
 export const useData = create<DataState>((set) => ({
   snapshot: null,
@@ -39,11 +43,11 @@ export const useData = create<DataState>((set) => ({
   freshAt: {},
   connection: DATA_MODE === "live" ? { kind: "token-needed" } : { kind: "snapshot", label: "", capturedAt: null },
   setSnapshot: (snapshot) => set({ snapshot, lastSnapshotAtMs: Date.now(), schemaIssues: null }),
-  addEvent: (e) =>
+  addEvent: (e, fresh = true) =>
     set((s) => {
       if (s.events.some((x) => x.id === e.id)) return s;
       const next = [...s.events, e];
-      return { events: next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next, freshAt: { ...s.freshAt, [e.id]: Date.now() } };
+      return { events: next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next, freshAt: fresh ? { ...s.freshAt, [e.id]: Date.now() } : s.freshAt };
     }),
   setEvents: (events) => set({ events, freshAt: {} }),
   setSchemaIssues: (schemaIssues) => set({ schemaIssues }),

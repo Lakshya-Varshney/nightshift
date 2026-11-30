@@ -22,11 +22,13 @@ const nextConfig: NextConfig = {
     },
   },
 
+  // NS_CONTROL_URL is for tests only: it points the proxy at the fixture control plane (tests/fixtures/fake-control.mjs).
+  // Unset, it is the real control plane on :8088.
   // Same-origin proxy to the existing control plane (unchanged). The browser calls /ns/api/*; Next forwards to :8088.
   // The rewrite replaces Host with the destination host and forwards Origin, which the control plane accepts for
   // localhost on any port (docs/frontend/02-spike-result.md).
   async rewrites() {
-    return [{ source: "/ns/:path*", destination: "http://127.0.0.1:8088/:path*" }];
+    return [{ source: "/ns/:path*", destination: `${process.env.NS_CONTROL_URL || "http://127.0.0.1:8088"}/:path*` }];
   },
 };
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import type { Snapshot } from "@/lib/api/schemas";
 import { fetchReplayIndex } from "@/lib/api/replay";
+import { moneyFromLabel } from "@/lib/api/derive";
 import { summaryParts } from "@/lib/timeline";
 import { Glyph } from "@/components/primitives/glyphs";
 import { Meter, Mono, Panel, StateChip } from "@/components/primitives";
@@ -41,7 +42,7 @@ export function KeyNumerals({ s }: { s: Snapshot }) {
       <BigNumber
         testId="num-cost"
         label="cost so far"
-        value={`$${c.usd.toFixed(2)}`}
+        value={moneyFromLabel(c.label, c.usd)}
         caption={c.mock ? <span className="font-mono">MOCK</span> : s.mode === "none" ? "no model calls yet" : "estimated"}
       />
     </div>
@@ -146,17 +147,17 @@ export function BudgetCompact({ s }: { s: Snapshot }) {
 }
 
 /** Counted from the real saved files by src/app/replay (traces/examples). */
-export function EvidencePanel() {
+export function EvidencePanel({ title = "Evidence" }: { title?: string }) {
   const q = useQuery({ queryKey: ["replay-index"], queryFn: fetchReplayIndex });
   return (
-    <Panel title="Evidence" id="evidence">
+    <Panel title={title} id="evidence">
       {q.isError ? (
         <p className="text-[13px] text-text-2">saved runs unavailable</p>
       ) : !q.data ? (
         <p className="text-[13px] text-text-2" aria-busy="true">counting saved runs</p>
       ) : (
         <p className="text-[13px] text-text-1" data-testid="evidence-count">
-          <Mono className="text-[20px] text-text-0">{q.data.runs.length}</Mono> saved runs, <Mono className="text-[20px] text-text-0">{q.data.events}</Mono> events
+          <Mono className="text-[20px] text-text-0">{q.data.runs.length}</Mono> recorded runs, <Mono className="text-[20px] text-text-0">{q.data.events}</Mono> events
         </p>
       )}
       <Link href="/trace" className="mt-2 inline-block text-[13px] text-agent underline-offset-2 hover:underline">

@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 // Index of the saved example traces (traces/examples/*.jsonl, committed at the repo root). READ-ONLY: files are only read.
-// Counts come from the real files. Nothing here is typed in by hand.
+// Every count comes from the real files (per run, and tool usage across all runs). Nothing here is typed in by hand.
 const DIR = path.join(process.cwd(), "..", "traces", "examples");
 
 export async function GET() {
@@ -10,19 +10,21 @@ export async function GET() {
   try {
     names = (await readdir(DIR)).filter((n) => /^run-[0-9A-Za-z-]+\.jsonl$/.test(n)).sort();
   } catch {
-    return Response.json({ runs: [], events: 0 }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ runs: [], events: 0, tools: {} }, { headers: { "cache-control": "no-store" } });
   }
   const runs = [];
+  const tools: Record<string, number> = {};
   let total = 0;
   for (const file of names) {
     const lines = (await readFile(path.join(DIR, file), "utf8")).split("\n").filter((l) => l.trim());
     const evs = lines.map((l) => {
       try {
-        return JSON.parse(l) as { run_id?: string; ts?: string; incident_id?: string | null };
+        return JSON.parse(l) as { run_id?: string; ts?: string; incident_id?: string | null; tool?: string };
       } catch {
         return {};
       }
     });
+    for (const e of evs) if (e.tool) tools[e.tool] = (tools[e.tool] ?? 0) + 1;
     total += lines.length;
     runs.push({
       file,
@@ -33,5 +35,5 @@ export async function GET() {
       incident_id: evs.find((e) => e.incident_id)?.incident_id ?? null,
     });
   }
-  return Response.json({ runs, events: total }, { headers: { "cache-control": "no-store" } });
+  return Response.json({ runs, events: total, tools }, { headers: { "cache-control": "no-store" } });
 }

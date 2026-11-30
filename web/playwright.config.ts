@@ -5,6 +5,8 @@ import { defineConfig } from "@playwright/test";
 // one they are SKIPPED with a message, never silently passed. The token is read from the environment only; it is not stored.
 const SNAP = 3200;
 const LIVE = 3201;
+const FIXTURE = 3202;
+const FIXTURE_API = 8099;
 
 export default defineConfig({
   testDir: "./tests",
@@ -16,8 +18,31 @@ export default defineConfig({
   projects: [
     { name: "snapshot", testMatch: /snapshot-.*\.spec\.ts/, use: { baseURL: `http://localhost:${SNAP}` } },
     { name: "live", testMatch: /live-.*\.spec\.ts/, use: { baseURL: `http://localhost:${LIVE}` } },
+    // prod: runs against an already-running PRODUCTION build (default http://localhost:3300 from scripts/start-frontend-demo.ps1; override with NS_PROD_URL)
+    { name: "prod", testMatch: /prod-.*.spec.ts/, use: { baseURL: process.env.NS_PROD_URL ?? "http://localhost:3300" } },
+    // fixture: the live code path against a fixture control plane that replays CAPTURED responses (not a live stream)
+    { name: "fixture", testMatch: /fixture-.*\.spec\.ts/, use: { baseURL: `http://localhost:${FIXTURE}` } },
   ],
   webServer: [
+    {
+      command: "node tests/fixtures/fake-control.mjs",
+      url: `http://127.0.0.1:${FIXTURE_API}/healthz`,
+      reuseExistingServer: true,
+      timeout: 30_000,
+      env: { FIXTURE_PORT: String(FIXTURE_API) },
+    },
+    {
+      command: `node node_modules/next/dist/bin/next dev -p ${FIXTURE}`,
+      url: `http://localhost:${FIXTURE}/safety`,
+      reuseExistingServer: true,
+      timeout: 120_000,
+      env: {
+        NEXT_PUBLIC_DATA_MODE: "live",
+        NS_DIST_DIR: ".next-fixture",
+        NS_CONTROL_URL: `http://127.0.0.1:${FIXTURE_API}`,
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+    },
     {
       command: `node node_modules/next/dist/bin/next dev -p ${SNAP}`,
       url: `http://localhost:${SNAP}/safety`,

@@ -32,11 +32,11 @@ for (const route of ROUTES) {
     await expect(page.getByTestId("source-indicator")).toContainText("recorded");
     await expect(page.getByTestId("agent-state")).toHaveText(incident.agent.state);
     await expect(page.getByTestId("cost-label")).toHaveText(incident.cost.label);
-    if (route !== "/") await expect(page.getByTestId("hero")).toBeVisible(); // the Console has the timeline as its one focal point
+    if (route !== "/" && route !== "/console") await expect(page.getByTestId("hero")).toBeVisible(); // Dashboard and Console have no serif phrase: one focal point each
     await expect(page.getByTestId("operator-toggle")).toHaveCount(0);
     await expect(page.getByTestId("operator-banner")).toHaveCount(0);
     // text-labelled rail with all five routes
-    for (const label of ["Console", "Trace chain", "Decisions and approvals", "Safety state", "Report"]) {
+    for (const label of ["Dashboard", "Console", "Trace chain", "Decisions and approvals", "Safety state", "Report"]) {
       await expect(page.getByRole("link", { name: new RegExp(label) }).first()).toBeVisible();
     }
     expect(errors, errors.join("\n")).toEqual([]);
@@ -51,7 +51,7 @@ for (const route of ROUTES) {
 }
 
 test("console shows the real incident, ledger, gate and pending approval", async ({ page }) => {
-  await open(page, "/");
+  await open(page, "/console");
   await expect(page.getByTestId("summary-line")).toContainText(incident.incident!.id);
   await expect(page.getByTestId("summary-line")).toContainText(incident.incident!.phase);
   await expect(page.locator("#ledger")).toContainText("supported");
@@ -110,7 +110,7 @@ test("a truncated value (string ending in '...') carries the truncation tag", as
 });
 
 test("empty snapshot shows honest empty states, not placeholders", async ({ page }) => {
-  await open(page, "/", "empty");
+  await open(page, "/console", "empty");
   expect(empty.incident).toBeNull();
   await expect(page.getByTestId("summary-line")).toContainText("No incident is open or recorded");
   await expect(page.getByTestId("timeline-empty")).toContainText("no events for this incident yet");
@@ -133,6 +133,8 @@ test("Ctrl+K opens the palette, navigates, and g then t jumps to the trace", asy
   await page.getByTestId("palette-input").fill("safety");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/safety/);
+  await expect(page.getByTestId("palette-input")).toBeHidden(); // shortcuts are inert while the palette input has focus
+  await page.locator("main").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("g");
   await page.keyboard.press("t");
   await expect(page).toHaveURL(/\/trace/);

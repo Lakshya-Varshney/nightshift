@@ -214,13 +214,14 @@ export function CostPanel({ s }: { s: Snapshot }) {
 
 export function BudgetPanel({ s }: { s: Snapshot }) {
   const b = s.budgets;
+  const quiet = !s.incident?.open; // nothing open: a number above its max is read, not an alarm
   return (
     <Panel title="Budgets" id="budgets">
       <div className="space-y-3">
         <Meter label="steps" used={b.steps.used} max={b.steps.max} />
         <Meter label="model calls" used={b.model_calls.used} max={b.model_calls.max} />
         <Meter label="tokens" used={b.tokens.used} max={b.tokens.max} />
-        <Meter label="seconds" used={b.seconds.used} max={b.seconds.max} />
+        <Meter label="seconds" used={b.seconds.used} max={b.seconds.max} quiet={quiet} />
         <Meter label="repairs today" used={b.repairs_today.used} max={b.repairs_today.max} />
         <div className="flex items-center justify-between text-[12px]" data-testid="breaker">
           <span className="text-text-1">circuit breaker</span>
@@ -238,7 +239,7 @@ export function ApprovalCard({ a, now }: { a: Approval; now: string }) {
   const rem = remaining(a.expires_at, now);
   const pending = a.status === "pending";
   return (
-    <article className={`rounded-[4px] border p-3 ${pending ? "border-hold bg-hold-bg" : "border-line bg-bg-1"}`} data-testid="approval-card" aria-label={`Approval ${a.id}`}>
+    <article id={`approval-${a.id}`} className={`rounded-[4px] border p-3 ${pending ? "border-hold bg-hold-bg" : "border-line bg-bg-1"}`} data-testid="approval-card" aria-label={`Approval ${a.id}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {pending ? <StateChip word="PENDING" kind="hold" mode="attention" /> : <StateChip word={a.status.toUpperCase()} kind="neutral" />}
         <Mono className="text-[13px] text-text-0">{a.action}</Mono>

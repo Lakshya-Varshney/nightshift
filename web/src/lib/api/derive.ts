@@ -81,6 +81,16 @@ export function utcFull(iso: string): string {
   return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 19)} UTC`;
 }
 
+/**
+ * Money exactly as the API wrote it. `cost.label` carries the API's own figure and precision ("$0.0000 so far" before any model
+ * call, "$0, mock mode ..." after); the leading figure is reused wherever money is shown so every place agrees.
+ * Falls back to the raw number only if the label has no leading figure.
+ */
+export function moneyFromLabel(label: string, usd: number): string {
+  const m = /^\$\d+(?:\.\d+)?/.exec(label.trim());
+  return m ? m[0] : "$" + String(usd);
+}
+
 export function hash8(h: string): string {
   return h.slice(0, 8);
 }

@@ -191,6 +191,7 @@ export function Meter({ label, used, max, quiet = false }: { label: string; used
     );
   }
   const level = meterLevel(used, max);
+  const over = used > max;
   const ratio = max > 0 ? Math.min(1, used / max) : 0;
   // `quiet`: nothing is open for a person to act on, so a full bar keeps its word but not the alarm colour (identity rule 1)
   const fill = quiet ? "bg-text-1" : level === "limit" ? "bg-deny" : level === "warn" ? "bg-hold" : "bg-text-1";
@@ -199,15 +200,22 @@ export function Meter({ label, used, max, quiet = false }: { label: string; used
       <div className="flex items-baseline justify-between text-[12px]">
         <span className="text-text-1">{label}</span>
         <span>
-          <Mono className="text-text-0">
-            {used} / {max}
-          </Mono>
-          {level !== "normal" ? <span className="ml-2 text-text-0">{level === "limit" ? "at limit" : "80%+"}</span> : null}
+          {over && quiet ? (
+            <Mono className="text-text-0">over limit ({used} / {max})</Mono>
+          ) : (
+            <>
+              <Mono className="text-text-0">
+                {used} / {max}
+              </Mono>
+              {level !== "normal" ? <span className="ml-2 text-text-0">{over ? "over limit" : level === "limit" ? "at limit" : "80%+"}</span> : null}
+            </>
+          )}
         </span>
       </div>
       <div className="mt-1 h-1 w-full bg-bg-2" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={used}>
         <div className={cn("h-full origin-left", fill)} style={{ transform: `scaleX(${ratio})`, width: "100%" }} />
       </div>
+      {over && quiet ? <div className="mt-0.5 text-[12px] text-text-2" data-testid="meter-api-note">value reported by the API</div> : null}
     </div>
   );
 }

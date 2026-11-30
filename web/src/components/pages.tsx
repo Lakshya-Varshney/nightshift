@@ -141,3 +141,5 @@ export function ReportPage() {
     </WithSnapshot>
   );
 }
+
+export { DashboardPage } from "@/components/dashboard";

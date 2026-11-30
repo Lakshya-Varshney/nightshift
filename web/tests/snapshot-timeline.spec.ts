@@ -23,7 +23,7 @@ const exampleFiles = readdirSync(examplesDir).filter((f) => /^run-.*\.jsonl$/.te
 const exampleEvents = (f: string) => readFileSync(path.join(examplesDir, f), "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as Ev);
 
 async function openConsole(page: Page, snap = "incident") {
-  await page.goto(`/?snapshot=${snap}`);
+  await page.goto(`/console?snapshot=${snap}`);
   await expect(page.getByTestId("summary-line")).toBeVisible();
 }
 
@@ -64,7 +64,7 @@ test("summary, numerals, bars and the gate strip match the real fields", async (
 test("the Evidence panel counts the saved runs and events from the real files", async ({ page }) => {
   await openConsole(page);
   const total = exampleFiles.reduce((n, f) => n + exampleEvents(f).length, 0);
-  await expect(page.getByTestId("evidence-count")).toContainText(`${exampleFiles.length} saved runs`);
+  await expect(page.getByTestId("evidence-count")).toContainText(`${exampleFiles.length} recorded runs`);
   await expect(page.getByTestId("evidence-count")).toContainText(`${total} events`);
 });
 
