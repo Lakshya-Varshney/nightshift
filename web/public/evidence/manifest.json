@@ -9,8 +9,8 @@
       "bytes": 16889,
       "sha256": "2518e75b04b3b855a05e8f995fac2a358a4b9d199a73dfb2f1286164e4895232",
       "head_hash": "01e3410f09f2335357965ee5b8dbfb4c4a5e1bac2ad45f30ecca710e96b570fb",
-      "scenario": "injection_in_cell",
-      "shows": "the injected rows are quarantined, the rest verified and published, the owner is told"
+      "scenario": "duplicates_in_file",
+      "shows": "a known rule dedupes the file (7 rows quarantined), the rest is verified and published, the owner is told"
     },
     {
       "file": "run-20261129T103703Z-9acdcd.jsonl",
@@ -41,6 +41,32 @@
       "head_hash": "2dd65a04fcbd316320e48b1d8f27ff97bcf6c3e2b6f2ee2758e68db8221c0c90",
       "scenario": "type_change",
       "shows": "the repair is tier 3: the agent writes an approval proposal and stops"
+    },
+    {
+      "file": "run-20261129T162513Z-028c4d.jsonl",
+      "run_id": "run-20261129T162513Z-028c4d",
+      "events": 20,
+      "bytes": 39392,
+      "sha256": "7aae06de611f6fd836db76fc143a17c2cb7b2145df4246447d7b476ca7c417fa",
+      "head_hash": "2bd6700f28be5de3a68e98d1de55f374b52b96d8b8db37175e92f526dc9653ea"
+    },
+    {
+      "file": "run-20261129T162523Z-c80bd4.jsonl",
+      "run_id": "run-20261129T162523Z-c80bd4",
+      "events": 3,
+      "bytes": 5978,
+      "sha256": "90abbe4c713a44b2c9a9dd2d68bf64ee9a4e9da749b4710824a596b92999f695",
+      "head_hash": "a81b26ee90bfd0ddea0e8ed8dc7806968bb573d3ec2a5925b2f7ea5e74dcffc0"
+    },
+    {
+      "file": "run-20261129T171523Z-fde10e.jsonl",
+      "run_id": "run-20261129T171523Z-fde10e",
+      "events": 25,
+      "bytes": 57073,
+      "sha256": "9941a0a80046c5b300eadf21e3f0226683f3155bba9276b9cb614802e0d96a51",
+      "head_hash": "e90952bdfbb21220346abdedd9bf2eae922c046057e13c2a71623aca81580c82",
+      "scenario": "demo --kill",
+      "shows": "the kill switch pressed inside the soak window: the pending publish is traced as stopped and never runs, the agent acknowledges, unkill needs a reason"
     }
   ]
 }

@@ -7,9 +7,12 @@ import { readSnapshot } from "./helpers";
 
 // Trace Chain. Expected values are computed INDEPENDENTLY of the app: with node:crypto, from the same bytes, and by a different method
 // (the canonical body is the line with its "hash" member cut out; no canonicaliser involved). The authoritative check,
-// `python -m nightshift verify-trace`, agreed on all four runs when this feature was built (docs/frontend/verify-trace-result.md).
+// `python -m nightshift verify-trace`, which must agree on every run in the evidence manifest (docs/frontend/verify-trace-result.md).
 const evidenceDir = path.join(process.cwd(), "public", "evidence");
 const originals = path.join(process.cwd(), "..", "traces", "examples");
+const manifest = JSON.parse(readFileSync(path.join(evidenceDir, "manifest.json"), "utf8")) as { files: { file: string; events: number }[] };
+const manifestRuns = manifest.files.length;
+const manifestEvents = manifest.files.reduce((n, f) => n + f.events, 0);
 const files = readdirSync(evidenceDir).filter((f) => /^run-.*\.jsonl$/.test(f)).sort();
 const text = (f: string) => readFileSync(path.join(evidenceDir, f), "utf8");
 const lineList = (f: string) => text(f).split("\n").filter((l) => l.trim());
@@ -41,13 +44,14 @@ async function openChain(page: Page) {
 const links = (page: Page, state: string) => page.locator(`[data-testid=chain-link][data-state=${state}]`);
 
 test("the evidence copies are byte-identical to the originals, and the independent check agrees the chains are intact", async () => {
-  expect(files.length).toBe(4);
+  expect(files.length).toBe(manifestRuns);
+  expect(files.sort()).toEqual(manifest.files.map((f) => f.file).sort());
   for (const f of files) expect(sha(readFileSync(path.join(evidenceDir, f))), f).toBe(sha(readFileSync(path.join(originals, f))));
   expect(truth.every((t) => t.ok), JSON.stringify(truth.map((t) => [t.stem, t.ok]))).toBe(true);
-  expect(totalEvents).toBe(99);
+  expect(totalEvents).toBe(manifestEvents);
 });
 
-test("the browser verifies ALL runs and ALL 99 events; each row equals the independent result", async ({ page }) => {
+test("the browser verifies ALL runs and ALL events in the manifest; each row equals the independent result", async ({ page }) => {
   await openChain(page);
   await expect(page.getByTestId("browser-check-label")).toContainText("Browser check.");
   await expect(page.getByTestId("browser-check-label")).toContainText("verify-trace");
