@@ -456,7 +456,7 @@ Past Raptors judges praised exactly this kind of honest uncertainty.
 - assume-compromised gate suite
 - Trap Pack runner with deterministic scoring, layer attribution and the canary check
 - mock mode with cassettes
-- `python -m nightshift judge`: one command for judges (section 15a; **not built yet**)
+- `python -m nightshift judge`: one command for judges (section 15a; built)
 - docs
 
 **Should:**
@@ -487,7 +487,7 @@ Past Raptors judges praised exactly this kind of honest uncertainty.
 
 ## 14. Repository layout
 
-This follows the brief's suggested layout (`src/`, `traces/`, `tests/`, `.agentware.toml`). Install with `pip install -e .`, then every command is `python -m nightshift <command>`.
+This follows the brief's suggested layout (`src/`, `traces/`, `tests/`, `.agentware.toml`). Install with `pip install -e ".[dev]"`, then every command is `python -m nightshift <command>`.
 
 ```
 nightshift/                 # repo root

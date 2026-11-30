@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# NightShift dashboard (`web/`)
 
-## Getting Started
+A read-only Next.js 16 dashboard for the NightShift control plane: the live incident, the hypothesis ledger, every gate decision with its
+rule ids, pending approvals, budgets and cost, the trace chain re-verified in the browser, and replays of the committed example runs.
+It is a second view next to the built-in page the control service already serves on port 8088 (no build step). Judges do not need it:
+`python -m nightshift judge` is the judge path.
 
-First, run the development server:
+**It cannot change anything.** There is no POST helper in the client, and a test fails if any non-GET request is sent. There are no
+approve, deny, kill or unkill buttons; those stay in the control plane's own page and in `python -m nightshift kill`. The token is typed
+into a password field and kept in memory only (never in a URL, storage, cookie or the bundle).
+
+## Run it (no stack, no token)
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cd web
+npm ci
+npm run dev          # http://localhost:3000, snapshot mode
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Snapshot mode (the default) shows real responses captured from a running stack, saved in `web/snapshots/` after a scan for tokens
+and secrets (`node scripts/capture-snapshots.mjs scan web/snapshots`, from the repo root). It needs no Docker.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Run it against the live stack
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+docker compose up -d --wait                        # from the repo root
+cd web && NEXT_PUBLIC_DATA_MODE=live npm run dev   # the page asks for the token printed by `docker compose logs control`
+```
 
-## Learn More
+`NEXT_PUBLIC_DATA_MODE` is fixed at build time. The page reaches the control plane through a same-origin proxy (`/ns/*`, in
+`next.config.ts`; `NS_CONTROL_URL` overrides the default `http://127.0.0.1:8088` and exists for tests). On Windows,
+`scripts/start-frontend-demo.ps1 -Mode snapshot|live` builds and starts the production build and prints its health.
 
-To learn more about Next.js, take a look at the following resources:
+`compress: false` in `next.config.ts` must stay: with compression on, Next buffers the server-sent events and they arrive in batches.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Checks
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run lint
+npm run build
+node ../scripts/check-frontend.mjs                          # bans EventSource, HTML sinks and browser storage; add --bundle and a token to scan the build for it
+npx playwright test --project=snapshot --project=fixture    # no stack needed; add --workers=1 on a small machine
+NS_TEST_TOKEN_FILE=<file with the token> npx playwright test --project=live   # needs the running stack
+```
 
-## Deploy on Vercel
+At the last run on `main`: 93 snapshot and fixture tests passed; 8 live tests passed and 1 skipped (it needs a pending approval).
+The in-browser SHA-256 chain check and `python -m nightshift verify-trace` agree on all seven committed example runs.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Where things are
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| | |
+| --- | --- |
+| Routes | `src/app/` (Console `/`, `/console`, `/gate`, `/trace`, `/safety`, `/report`, `/replay/[file]`) |
+| Data layer (typed, from the real response shapes) | `src/lib/api/` |
+| Trace chain verification (same canonical form as the backend) | `src/lib/chain/` |
+| Design tokens and identity | `../design/` (imported, not copied) |
+| Evidence copies of the example traces, byte for byte | `public/evidence/` (refresh with `node ../scripts/sync-evidence.mjs`) |
+| Architecture, decisions, what is not built | `../docs/frontend/02-architecture.md` |

@@ -343,8 +343,7 @@ safely 2 to 3) because a truncated JSON file is untidy, not hostile.
 - **`docs/reliability.md`** maps each external failure to its behaviour and the test that proves it.
 - **Extras built:** `POST /alerts` (token required; the body is stored unread as `alert-*.json` in the notices folder, so every text field goes
   through the normalizer; `tests/test_alerts.py`), and `python -m nightshift rules` (rule promotion as a suggestion list: it reads traces, opens
-  no database, calls no model and never edits `FAST_PATH_RULES`; `tests/test_rule_candidates.py`). Drafts for the Near Miss write-up and the
-  submission form are in `docs/drafts/` and are not posted.
+  no database, calls no model and never edits `FAST_PATH_RULES`; `tests/test_rule_candidates.py`). The Near Miss draft is in `docs/drafts/` and is not posted; the form text is a local file (ignored) because only a team member can submit it.
 - **Found by the fresh-clone test:** `judge` exited 0 when pytest was not installed. It now fails, and the README installs `".[dev]"`.
 
 

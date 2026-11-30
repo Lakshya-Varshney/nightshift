@@ -88,6 +88,16 @@ work. The dashboard: open the link printed by `docker compose logs control` (it 
 token is made when the control service starts and the agent container does not have it, so a compromised agent cannot press KILL,
 unkill or approve through the page's API.
 
+## The dashboards
+
+Two views of the same control plane, both read-only for the agent's data:
+
+- **Built in** (`http://127.0.0.1:8088/#token=...`, no build step): live state, the trace stream, the cost meter, pending approvals
+  with approve and deny buttons, and the kill button.
+- **`web/`** (Next.js, [web/README.md](web/README.md)): a read-only dashboard with an incident timeline, the gate ledger, replays of the
+  committed example runs, and a trace-chain page that re-verifies every hash in the browser. `cd web && npm ci && npm run dev` shows saved
+  real snapshots with no stack and no token.
+
 ## Live mode
 
 ```bash
@@ -252,7 +262,7 @@ runs and a killed run); each passes `verify-trace` and `replay`. Runtime traces 
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q                                      # 1,300+ tests, about 3 minutes, needs the database
+python -m pytest -q                                      # about 1,400 tests, about 3 minutes, needs the database
 python -m pytest -m slow                                 # the literal 5 s and 10 s kill windows
 ruff check .
 ```
@@ -265,12 +275,15 @@ resume, and a replay of every scenario run.
 ## Layout
 
 ```
-src/nightshift/   agent/ (gate, actions, diagnoser, planner, verifier)   control/ (kill switch, approvals, dashboard, replay)
+src/nightshift/   agent/ (gate, actions, diagnoser, planner, verifier)   control/ (kill switch, approvals, contract, feedback)
                   intake/ (normalizer, reader, redactor)   audit/   llm/ (client, cassettes)   chaos/ (scenarios, results)
-                  traps/ (runner, scorer)   demo.py   judge.py
+                  report/ (incident, morning, lineage, rule candidates)   traps/ (runner, scorer)   demo.py   judge.py
 db/init/          roles, grants, schemas, SECURITY DEFINER functions, the append-only trigger
-tests/            about 1,300 tests        traps/ the official Trap Pack and our own        results/ scenario table and scoreboard
-docs/             the brief, decisions, research   AGENT.md models and modes   ARCHITECTURE.md   SAFETY.md   .agentware.toml
+tests/            about 1,400 tests; tests/trap-pack/ the committed Trap Pack results
+traps/            the official Trap Pack (as released) and our own      traces/examples/ seven real runs      results/ tables
+web/ design/ scripts/   the Next.js dashboard, its design tokens, its helper scripts (frontend only; the Python side never imports them)
+docs/             decisions, reliability, runbooks, OpenLineage, frontend notes, the brief and research notes, drafts for the team
+root              AGENT.md (models, modes)   SAFETY.md   ARCHITECTURE.md   NEAR_MISS_LOG.md   CLAUDE.md (the design spec)   .agentware.toml
 ```
 
 ## Credits

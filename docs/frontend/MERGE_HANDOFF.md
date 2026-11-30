@@ -1,3 +1,5 @@
+> **Status (2026-11-30):** this was the plan. It was carried out in pull request #1 (merge commit `fca75fc`). The snapshots were committed after the scan, the evidence was re-synced to all seven example runs, and `.claude/`, `.mcp.json`, the planning files and the screenshots were kept out of `main` and are now in `.gitignore`.
+
 # Merge handoff: `frontend-v2` into `main`
 
 Prepared 2026-11-30 from a read-only inspection. No code was changed, nothing was pushed or merged, and the Docker stack was not touched. Every number below is real command output from this inspection; the commands are given so you can re-run them.
