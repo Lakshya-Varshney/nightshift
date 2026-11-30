@@ -122,6 +122,7 @@ browser and by `verify-trace` at the same event (seq 4, line 5). Full output: `d
   after another; event seq 2 opened (stored and recomputed hash, equal); then on a copy, event seq 3: **edit only** (broken at seq 3,
   later events unverified), Reset; **edit and recompute** (broken at seq 4, the next link), Reset; **edit and re-seal** (every link holds,
   rail neutral, head hash differs from the committed one), Reset.
-  **The video was recorded before the final visual fixes** (fixed row heights, 2px broken link, neutral re-seal rail, sticky label), so its
-  styling is older than the current page; the behaviour it shows is the same. Per the project rule (no new videos or GIFs), it was not
-  re-recorded: the current visuals are in the `chain-*` screenshots.
+  **This recording predates the final visual fixes** (fixed row heights, 2px broken link, neutral re-seal rail, sticky label), so its
+  styling is older than the current page; the behaviour it shows is the same. It is the committed version (commit ffbbf95). Per the
+  project rule (no new videos or GIFs) it is not re-recorded; the current visuals are in the `chain-*` screenshots. (An accidental
+  re-recording made by a stopped background job was discarded by restoring this committed file.)
