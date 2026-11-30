@@ -26,8 +26,8 @@ and it was reachable with one `curl`.
 
 Network separation and header checks tell you where a request claims to come from. They do not tell a person at a keyboard
 from a program in the container you are trying to contain. The fix was a secret the agent container never receives: a random
-token made when the control service starts (or set with `NS_CONTROL_TOKEN`), printed once in the control service log as a
-link, and required on every call that reads or changes state. The page sends it in a header; the event stream, which cannot set
+token made when the control service starts (or set with `NS_CONTROL_TOKEN`), printed once in the control service log for the
+dashboard's sign-in box, and required on every call that reads or changes state. The dashboard sends it in a header; the event stream, which cannot set
 headers, takes it as a query value. We then ran the attack again from inside the agent container, including through the host
 gateway, and got `401`.
 
@@ -46,9 +46,29 @@ more than 20% of a batch needs a human. It was evaluated per step, so two steps 
 moved 30% of the batch. The gate now counts rows already in quarantine for the batch. The scenario table did not change, which
 is consistent with no scenario in our table planning two such steps. Only a hostile or confused plan would.
 
+### And on the last day: green in mock mode, broken against the real model
+
+Everything passed in mock mode, in CI and on the committed recordings. When we finally ran the demo incident against the real
+model, it escalated every time with "the model could not be reached". The provider had changed since we recorded: a plain-text
+answer on a tool turn now came back as a new error code (`output_parse_failed`) that our client did not retry, and after our
+retry message the model called a tool named `json` that did not exist. The agent failed safe (it escalated and changed nothing),
+which is exactly why no test noticed. We now retry that code, and if a tool turn is rejected twice we ask once for the final
+answer without tools; the live run then repairs the incident, with the same validation and gate as before. A replay never
+meets the provider, so a green mock run proves the code and the gates, not that today's provider still answers the way it did
+when we recorded.
+
+### The fix that made the judge flaky
+
+The same day, one scenario began to fail for anyone running it after 11:25 UTC: its receipt used the real clock and its
+question used the sandbox calendar. We stamped the receipt with the sandbox calendar. That made `judge` fail now and then in CI
+(24 of 25). The cause was not in that scenario. The live agent in the compose stack shares the database and runs the same
+arrival check on the real clock, so it saw a file that looked hours old and escalated the next batch first. Its own log line in
+the CI diagnostics gave it away. Receipts are back on the real clock, the question is asked relative to it, and `judge` passes
+with the agent running. A fix that makes one process's data look old is visible to every other process on the same database.
+
 ### Takeaway
 
-Both bugs had passing tests, because we had tested the check we wrote and not the property we wanted. The property in the first
+The first two bugs had passing tests, because we had tested the check we wrote and not the property we wanted. The property in the first
 case was "the agent cannot reach the kill switch"; the check was "the request says it is local". Write the test as the attacker
 who owns the process, and run it from where the attacker is.
 
