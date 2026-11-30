@@ -331,3 +331,13 @@ safely 2 to 3) because a truncated JSON file is untidy, not hostile.
   to the two figures measured by the client's own counter. No money was spent to measure it.
 - **README** restructured: three commands, the cost, the key a live run needs, and a results table that states what each number does not
   show, with confidence bounds (6 of 6 repairs: precision could be as low as 61%; 0 failures in 100 trials: up to 3.0%).
+
+## D-031: Reliability sweep (2026-11-30)
+
+- **A landed file or notice that vanishes** before it is read is skipped with a `file_error` trace event instead of crashing the loop.
+- **A kill during the reader, diagnosis or plan** now closes the incident as `stopped` (no escalate draft, no outbox entry) instead of
+  being treated as an unknown diagnosis.
+- **Cumulative blast radius (M4)** is enforced: the gate counts rows already in quarantine for the batch (`PolicyState.already_moved`), so
+  two 15% steps make the second tier 3. The scenario table did not move (25 of 25).
+- **Documented, not changed:** an aliased `amount` column fails closed (M2); a crash during a rollback is not resumed (H12).
+- **`docs/reliability.md`** maps each external failure to its behaviour and the test that proves it.

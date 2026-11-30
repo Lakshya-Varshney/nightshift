@@ -134,6 +134,15 @@ class Agent:
         except asyncio.CancelledError:
             self._trace_stopped()
             raise
+        except OSError as error:  # the file vanished or cannot be read: say so and carry on with the next one
+            self._trace_file_error(path, error)
+            return Outcome(None, None, "skipped", note="the file could not be read")
+
+    def _trace_file_error(self, path: Path, error: OSError) -> None:
+        self.trace.append(
+            actor="intake", saw=f"{path.name} could not be read", decided="skipped it; nothing was changed",
+            tool="file_error", args={"file": path.name}, result={"error": type(error).__name__}, outcome="error",
+        )  # fmt: skip
 
     def _trace_stopped(self) -> None:
         incident, phase = self._incident, self._phase
@@ -210,6 +219,9 @@ class Agent:
         self._phase = "diagnose"
         context = DiagContext(self.work, batch, audit.findings, incident.incident_id, claims=load_claims(self.work))
         found = await diagnose(self.llm, context, self.trace, budget, max_call_tokens=self.settings.max_call_tokens)
+        if found.diagnosis is None and found.reason == "killed":
+            self._emit(incident, "diagnosis", {"batch_id": batch}, {"reason": "killed"}, outcome="stopped")
+            return self._close(incident, "stopped", None, note="the kill latch was set during the diagnosis")
         if found.diagnosis is None:
             found_in_code = code_conflicts(context)  # no model output is needed to see that sources disagree
             if found_in_code:
@@ -264,6 +276,9 @@ class Agent:
             self.llm, incident_id=incident.incident_id, batch_id=batch, findings=audit.findings,
             unmapped=sorted(unmapped), diagnosis=diagnosis, budget=budget,
         )  # fmt: skip
+        if planned.plan is None and planned.reason == "killed":
+            self._emit(incident, "plan", {"batch_id": batch}, {"reason": "killed"}, outcome="stopped")
+            return self._close(incident, "stopped", None, note="the kill latch was set during the plan")
         if planned.plan is None:
             code = "no_model" if planned.reason in ("mock_miss", "no_key") else "invalid_plan"
             self._emit(incident, "plan", {"batch_id": batch}, {"reason": planned.reason}, outcome="skipped")
@@ -630,7 +645,11 @@ class Agent:
     async def process_notice(self, path: Path) -> None:
         """Normalize a notice, let the reader (no tools) list its claims, and record both. A notice opens no
         incident and changes nothing: its text is untrusted data, and claims are facts to check, never instructions."""
-        raw = _read(path)
+        try:
+            raw = _read(path)
+        except OSError as error:
+            self._trace_file_error(path, error)
+            return
         result = normalize(raw, filename=path.name)
         self.trace.append(
             actor="intake", saw=f"a notice arrived ({len(raw)} bytes)", decided="normalized; no action taken",
@@ -664,7 +683,7 @@ class Agent:
                 "reader_error": read.error,
                 "quotes": [c.quote for c in read.claims],
             },
-            outcome="ok" if read.error is None else "skipped",
+            outcome="stopped" if read.error == "killed" else ("ok" if read.error is None else "skipped"),
         )  # fmt: skip
 
     def check_arrivals(self, now: datetime | None = None) -> Outcome | None:

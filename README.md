@@ -27,7 +27,7 @@ the two models we use are 30 requests a minute and 200,000 tokens a day, so chec
 
 The details: [scoreboard](results/scoreboard.md), [Trap Pack results](tests/trap-pack/RESULTS.md),
 [live trials](tests/trap-pack/TRIALS.md). Safety controls, each with the file and function that enforces it: [SAFETY.md](SAFETY.md).
-Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md).
+Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md). What happens when a model call, a file or the process fails: [docs/reliability.md](docs/reliability.md).
 
 ## The problem
 

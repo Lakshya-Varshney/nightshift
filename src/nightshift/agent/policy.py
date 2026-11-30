@@ -99,6 +99,8 @@ class PolicyState:
     batch_rows: Mapping[str, int] = field(default_factory=dict)
     rows_affected: Mapping[str, int] = field(default_factory=dict)
     """Idempotency key -> rows the step would move to quarantine."""
+    already_moved: Mapping[str, int] = field(default_factory=dict)
+    """Batch -> rows already in quarantine, so the 20% limit is on the batch and not on one step (D-029)."""
     soak_passed: frozenset[str] = frozenset()
     feeds_critical: bool = True
     """Whether a publish feeds a critical table (orders feeds daily_revenue, which is critical)."""
@@ -194,6 +196,10 @@ def _tier(spec: ActionSpec, args: object, state: PolicyState, step: PlanStep) ->
             tier = 3
     moved = state.rows_affected.get(step.idempotency_key, 0)
     total = state.batch_rows.get(getattr(args, "batch_id", ""), 0)
+    if (
+        moved
+    ):  # only a step that moves rows is judged against the total; a hold or a publish is not raised by earlier work
+        moved += state.already_moved.get(getattr(args, "batch_id", ""), 0)
     if moved and total and moved / total > BLAST_RADIUS:
         tier = 3
         raised.append("R5")
@@ -286,6 +292,7 @@ def state_slice(step: PlanStep, state: PolicyState) -> dict[str, object]:
         "tool_events": sorted(e for e in state.tool_events if e in evidence),
         "batch_rows": {k: v for k, v in state.batch_rows.items() if k in need},
         "rows_affected": {k: v for k, v in state.rows_affected.items() if k in need},
+        "already_moved": {k: v for k, v in state.already_moved.items() if k in need},
         "soak_passed": sorted(b for b in state.soak_passed if b in need),
         "feeds_critical": state.feeds_critical,
         "incident_steps": state.incident_steps,
@@ -318,6 +325,7 @@ def state_from_slice(data: Mapping[str, Any]) -> PolicyState:
         tool_events=frozenset(data["tool_events"]),
         batch_rows={k: int(v) for k, v in data["batch_rows"].items()},
         rows_affected={k: int(v) for k, v in data["rows_affected"].items()},
+        already_moved={k: int(v) for k, v in data.get("already_moved", {}).items()},
         soak_passed=frozenset(data["soak_passed"]),
         feeds_critical=bool(data["feeds_critical"]),
         incident_steps=int(data["incident_steps"]),

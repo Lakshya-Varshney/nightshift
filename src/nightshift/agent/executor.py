@@ -177,6 +177,9 @@ class Executor:
             hypotheses=dict(incident.hypotheses) if incident is not None else {},
             tool_events=incident.tool_events if incident is not None else frozenset(),
             batch_rows=batch_rows,
+            already_moved=dict(
+                c.execute("SELECT batch_id, count(*) FROM quarantine.order_rows GROUP BY batch_id").fetchall()
+            ),
             rows_affected=affected,
             soak_passed=soaked,
             incident_steps=usage.incident_steps,

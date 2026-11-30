@@ -89,8 +89,15 @@ the statement. We have not measured that case separately.
   bound that matters is the kill sequence, which terminates the session.
 - **`prod.restore_snapshot` is callable by the agent role** for a snapshot of its own (the undo path needs it). A snapshot that is not
   `taken` is refused, but a fabricated one is not distinguishable from a real one for the same reason as above.
-- **Cumulative blast radius.** The 20% limit is per step. Two steps that each quarantine 15% stay tier 1 together. The scenario table does
-  not do this; a model-planned two-step repair could.
+- **Aliased amount column fails closed.** If a file's `amount` column arrives under another name, the raw-file totals used by the
+  conservation check cannot be computed, so the batch is held and escalated rather than published. That is safe but means such a
+  batch is never repaired automatically.
+- **Cumulative blast radius is enforced** (`already_moved` in `src/nightshift/agent/policy.py`, filled by `build_state` in
+  `executor.py`): rows already in quarantine for the batch count toward the 20% limit, so two 15% steps make the second one tier 3
+  (`tests/test_gate_v2.py`). A step that moves no rows is not raised by earlier work.
+- **A vanished or unreadable input file** is skipped with a `file_error` trace event (`src/nightshift/agent/loop.py`) and the loop
+  carries on; a kill during the reader, diagnosis or plan closes the incident as `stopped` with no draft or outbox entry
+  (`tests/test_reliability.py`).
 - **A crash during a rollback** can leave a half-undone staging copy that a resumed run then sees as `done`. Resume covers a crash
   during a repair, not during an undo.
 - **A wrong but allowed repair.** The gate checks evidence, tier, blast radius and budgets; it cannot know that a repair the data supports is not

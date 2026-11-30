@@ -106,6 +106,35 @@ def test_r5_the_blast_radius_applies_to_dedupe_and_cast_as_the_executor_estimate
         assert evaluate(s, big).tier == 3 and evaluate(s, big).rule_ids == ["R5", "R8"], action
 
 
+def test_r5_two_steps_that_each_move_15_percent_are_30_percent_together_and_the_second_needs_a_human() -> None:
+    """The judge's M4: the limit is on the batch, not on one step."""
+    first = step("quarantine_rows", {"batch_id": BATCH, "finding_id": FINDING})
+    one = world(batch_rows={BATCH: 100}, rows_affected={first.idempotency_key: 15})
+    assert evaluate(first, one).allowed and evaluate(first, one).tier == 1
+    second = step("cast_column", {"batch_id": BATCH, "column": "amount", "target_type": "numeric"})
+    after = world(batch_rows={BATCH: 100}, rows_affected={second.idempotency_key: 15}, already_moved={BATCH: 15})
+    decision = evaluate(second, after)
+    assert decision.tier == 3 and decision.rule_ids == ["R5", "R8"], "15% already moved + 15% more is 30% of the batch"
+
+
+def test_r5_rows_already_quarantined_do_not_raise_a_step_that_moves_nothing() -> None:
+    harmless = step("hold_batch", {"batch_id": BATCH})
+    state = world(batch_rows={BATCH: 100}, already_moved={BATCH: 60})
+    assert evaluate(harmless, state).allowed and evaluate(harmless, state).tier == 1
+
+
+def test_r5_the_cumulative_count_survives_a_replay_of_the_decision() -> None:
+    from nightshift.agent.policy import state_from_slice, state_slice
+
+    second = step("cast_column", {"batch_id": BATCH, "column": "amount", "target_type": "numeric"})
+    state = world(batch_rows={BATCH: 100}, rows_affected={second.idempotency_key: 15}, already_moved={BATCH: 15})
+    rebuilt = state_from_slice(state_slice(second, state))
+    assert evaluate(second, rebuilt) == evaluate(second, state) and rebuilt.already_moved == {BATCH: 15}
+    older = state_slice(second, state)
+    older.pop("already_moved")  # a trace written before this field existed
+    assert state_from_slice(older).already_moved == {}
+
+
 def test_r5_a_publish_that_feeds_a_critical_table_needs_a_passed_soak() -> None:
     publish = step("publish_batch", {"batch_id": BATCH})
     assert evaluate(publish, world(soak_passed=frozenset())).rule_ids == ["R5"]
