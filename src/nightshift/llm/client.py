@@ -19,7 +19,8 @@ Rules built in, each one from the section named:
   every attempt. On a cancelled call the HTTP client is closed and discarded, never reused.
 * a 429 is retried at most 3 times, honouring `retry-after`, else exponential backoff with jitter. 5xx and
   connection errors are retried the same way. Each call has a 30 second timeout (`asyncio.timeout`, not wait_for).
-* a 400 with `error.code` json_validate_failed or tool_use_failed is retried ONCE with our own short message fed
+* a 400 (or an error event in a 200 stream) with `error.code` json_validate_failed, tool_use_failed or
+  output_parse_failed is retried ONCE with our own short message fed
   back (the code only: never `failed_generation`, which can carry injected text); a second one raises BadGeneration
   and the incident escalates. `failed_generation` is kept, redacted, in the trace.
 * `tool_choice` is "auto"; unsupported fields (logprobs, logit_bias, top_logprobs, `name` in messages, n other
@@ -70,7 +71,9 @@ except ImportError:  # pragma: no cover
 Role = Literal["planner", "diagnoser", "reader"]
 TIMEOUT_SECONDS = 30.0
 MAX_RETRIES = 3
-BAD_GENERATION_CODES = frozenset({"json_validate_failed", "tool_use_failed"})
+# output_parse_failed: what Groq sent on 2026-11-30 when the model answered in plain text
+# where a tool call or JSON was needed.
+BAD_GENERATION_CODES = frozenset({"json_validate_failed", "tool_use_failed", "output_parse_failed"})
 CHARS_PER_TOKEN = 3
 ALLOWED_REQUEST_FIELDS = frozenset(
     {

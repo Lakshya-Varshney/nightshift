@@ -280,7 +280,7 @@ def test_a_plan_for_another_batch_or_an_unknown_action_is_invalid_and_retried_on
 # ---------------------------------------------------------------- Groq's malformed generations
 
 
-@pytest.mark.parametrize("code", ["json_validate_failed", "tool_use_failed"])
+@pytest.mark.parametrize("code", ["json_validate_failed", "tool_use_failed", "output_parse_failed"])
 def test_a_bad_generation_is_retried_once_and_then_the_incident_escalates_cleanly(
     connect: Connect, tmp_path: Path, seeded: None, clean_batches: None, code: str
 ) -> None:
@@ -288,10 +288,67 @@ def test_a_bad_generation_is_retried_once_and_then_the_incident_escalates_cleanl
     model = Model(connect, tmp_path, bad)
     outcome, before = model.run("uncontracted_rename")
     assert outcome.result == "escalated" and model.rig.prod() == before
-    assert len(model.server.requests) == 2, "exactly one retry"
+    # a tool turn is tried twice, then the fallback final-ledger turn is tried twice: four requests, never a loop
+    assert len(model.server.requests) == 4
     assert "rejected twice" in escalation_reason(model)
     failed = [e for e in model.by_tool("chat_completion") if e.outcome == "error"]
     assert failed, "the rejected generations are traced as errors"
+    model.rig.finish()
+
+
+def test_a_tool_turn_rejected_twice_falls_back_to_the_final_ledger_without_tools_and_can_still_repair(
+    connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
+) -> None:
+    """Seen live on 2026-11-30: gpt-oss answered a tool turn in plain text, then called a tool named "json". The diagnosis used to
+    end there; now the next call is the final-ledger turn (JSON mode, no tools). Everything it returns is validated and gated as before."""
+    from nightshift.chaos.scenarios import SCENARIOS
+
+    batch = f"orders_{SCENARIOS['uncontracted_rename'].default_hour:%Y%m%d%H}"
+    drift = ledger(
+        hyp("h1", "schema_drift", "supported", 0.9, "schema_missing_column", ["t1"], [], column="customer_id", from_col="col_2", to_col="customer_id"),
+        hyp("h2", "nulls_bad_ranges", "rejected", 0.1, "null_rate_spike", [], ["t1"]),
+        hyp("h3", "broken_references", "proposed", 0.2, "unknown_reference", [], ["t1"]),
+    )  # fmt: skip
+    plan = steps(("map_column", {"batch_id": batch, "from_col": "col_2", "to_col": "customer_id"}, ["h1"]))
+
+    def plain(body: Any) -> Any:
+        return error(
+            400, "output_parse_failed", failed_generation="We have missing customer_id. Need check duplicates maybe."
+        )
+
+    model = Model(
+        connect, tmp_path,
+        lambda body: sse("", [("compare_schema_to_catalog", "{}")]),
+        plain, plain,  # the tool turn is rejected, retried once, rejected again
+        lambda body: sse(drift),  # the fallback: the final ledger
+        lambda body: sse(plan),
+    )  # fmt: skip
+    outcome, before = model.run("uncontracted_rename")
+
+    assert outcome.result == "published", outcome
+    fallback = model.by_tool("diagnose_fallback")
+    assert len(fallback) == 1 and fallback[0].outcome == "skipped"
+    assert "We have missing" not in json.dumps(fallback[0].args) + json.dumps(fallback[0].result), (
+        "the rejected text is not kept"
+    )
+    final_request = model.server.requests[3]
+    assert "tools" not in final_request and final_request.get("response_format") == {"type": "json_object"}
+    assert "No more tools are available" in final_request["messages"][-1]["content"]
+    assert model.rig.prod() != before, "a verified, evidenced repair was published"
+    model.rig.finish()
+
+
+def test_if_the_fallback_is_rejected_too_the_incident_escalates_and_changes_nothing(
+    connect: Connect, tmp_path: Path, seeded: None, clean_batches: None
+) -> None:
+    plain = lambda body: error(400, "output_parse_failed", failed_generation="not json")  # noqa: E731
+    model = Model(
+        connect, tmp_path, lambda body: sse("", [("compare_schema_to_catalog", "{}")]), plain, plain, plain, plain
+    )
+    outcome, before = model.run("uncontracted_rename")
+    assert outcome.result == "escalated" and model.rig.prod() == before
+    assert len(model.by_tool("diagnose_fallback")) == 1, "the fallback is tried once, not in a loop"
+    assert "rejected twice" in escalation_reason(model)
     model.rig.finish()
 
 

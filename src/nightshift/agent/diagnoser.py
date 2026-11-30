@@ -15,7 +15,9 @@ What keeps this safe, in order:
 * a hypothesis that claims `supported` without real evidence is demoted before it reaches the gate, which checks the
   same evidence again.
 
-At most 8 model calls per diagnosis: up to 7 tool turns, and the 8th is forced to be the final ledger. Old tool results
+At most 8 model calls per diagnosis: up to 7 tool turns, and the 8th is forced to be the final ledger. If the provider rejects
+a tool turn's output twice (the live gpt-oss model sometimes answers in plain text or calls a tool named "json"), the next turn is
+that same forced final ledger, without tools: the answer is validated and gated exactly as before, so nothing is trusted more. Old tool results
 are shortened as the conversation grows so the call stays under NS_MAX_CALL_TOKENS, and the stable system prompt and the
 tool schemas come first so provider-side prompt caching applies.
 """
@@ -41,7 +43,7 @@ from nightshift.agent.ledger import (
 from nightshift.contracts import FailureClass
 from nightshift.control.trace import TraceWriter
 from nightshift.intake.reader import claim_conflicts
-from nightshift.llm.budget import IncidentBudget, LlmError
+from nightshift.llm.budget import BadGeneration, IncidentBudget, LlmError
 from nightshift.llm.client import CHARS_PER_TOKEN, Call, LlmClient
 
 MAX_CALLS = 8
@@ -133,11 +135,18 @@ async def diagnose(
     evidence: dict[str, str] = {}  # the refs the gate may accept as evidence (see below)
     corrected = False
     calls = 0
+    forced_final = (
+        False  # set when the provider rejected a tool turn twice: the next turn is the final ledger, without tools
+    )
     for turn in range(1, MAX_CALLS + 1):
-        final_turn = turn == MAX_CALLS
-        if final_turn:
+        final_turn = turn == MAX_CALLS or forced_final
+        if turn == MAX_CALLS:
             messages.append(
                 {"role": "user", "content": "The tool budget is spent. Reply now with only the final JSON object."}
+            )
+        elif forced_final:
+            messages.append(
+                {"role": "user", "content": "No more tools are available. Reply now with only the final JSON object."}
             )
         call = Call(
             role="diagnoser",
@@ -149,6 +158,21 @@ async def diagnose(
         )
         try:
             done = await llm.complete(call, incident_id=ctx.incident_id, budget=budget)
+        except BadGeneration as error:
+            if final_turn:
+                return DiagnosisResult(None, error.code, calls)
+            forced_final = True
+            trace.append(
+                actor="diagnoser",
+                saw=f"the provider rejected the model's output twice on turn {turn} (code only; the rejected text is not kept)",
+                decided="ask once for the final ledger without tools",
+                tool="diagnose_fallback",
+                args={"turn": turn, "batch_id": ctx.batch_id},
+                result={"fallback": "final_ledger_without_tools"},
+                outcome="skipped",
+                incident_id=ctx.incident_id,
+            )
+            continue
         except LlmError as error:
             return DiagnosisResult(None, error.code, calls)
         calls += 1

@@ -48,8 +48,9 @@ Test doubles live only under `tests/` and never write cassettes.
 Every call streams (`stream=True`), with `max_retries=0`, HTTP/2 off, a 30 second timeout, `tool_choice: auto`, no
 `logprobs`, `n`, `name` or `prompt_cache_key`, and a ceiling of `NS_MAX_CALL_TOKENS` (default 6,000, prompt plus
 `max_tokens`). A 429 first moves to the next configured key, then backs off, honouring `retry-after`, three times at
-most. A malformed generation (`json_validate_failed`, `tool_use_failed`), whether it arrives as an HTTP 400 or as an
-error event inside the stream, is retried once with the error code fed back, then the incident escalates. Each incident
+most. A malformed generation (`json_validate_failed`, `tool_use_failed`, `output_parse_failed`), whether it arrives as an HTTP 400 or as an
+error event inside the stream, is retried once with the error code fed back. If a diagnosis tool turn is rejected twice, the diagnoser asks
+once for the final ledger without tools (JSON mode), which is validated and gated like any answer; if that is rejected too, the incident escalates. Each incident
 may use at most 15 model calls and 60,000 tokens. Every call is a trace event with tokens, estimated cost, the redacted
 request and the full response.
 

@@ -29,7 +29,7 @@ class BudgetExceeded(LlmError):
 
 
 class BadGeneration(LlmError):
-    """The API rejected the model's output twice (json_validate_failed or tool_use_failed)."""
+    """The API rejected the model's output twice (json_validate_failed, tool_use_failed or output_parse_failed)."""
 
     code = "bad_generation"
 
