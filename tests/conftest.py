@@ -35,6 +35,15 @@ def restore_agent(admin: psycopg.Connection) -> None:
         )
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Every test marked `db` needs the database, so it requests the `database` fixture, which skips it (or fails it, with
+    NS_REQUIRE_DB) when Postgres is not reachable. Without this, a `db` test that does not happen to use a database fixture
+    would fail with a connection error on a machine that has no stack, such as the hosted Windows and macOS CI runners."""
+    for item in items:
+        if item.get_closest_marker("db") and "database" not in item.fixturenames:
+            item.fixturenames.append("database")
+
+
 @pytest.fixture(scope="session")
 def database() -> None:
     """Skip database tests, with the fix in the message, when Postgres is not up."""
