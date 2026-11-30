@@ -30,7 +30,8 @@ def test_the_schedule_delivers_a_broken_batch_and_the_real_agent_repairs_it_alon
 
 def test_the_kill_during_the_soak_window_stops_the_agent_and_is_traced(connect: Connect, seeded: None) -> None:
     try:
-        result = run_demo(delay=1.0, soak=6.0, kill=True, announce=lambda _m: None)
+        said: list[str] = []
+        result = run_demo(delay=1.0, soak=6.0, kill=True, announce=said.append, hold=1.0)
     finally:
         restore_agent(connect("admin"))
     assert result.ok, result.problems
@@ -40,3 +41,4 @@ def test_the_kill_during_the_soak_window_stops_the_agent_and_is_traced(connect: 
     assert not any(e.tool == "publish_batch" and e.outcome == "ok" for e in events), "nothing was published"
     assert any(e.tool == "kill_ack" for e in events), "the agent acknowledged the kill before exiting"
     assert connect("agent").execute("SELECT 1").fetchone() == (1,), "unkill restored the agent login"
+    assert any("stays in force for 1 s" in line for line in said), "the hold was announced"

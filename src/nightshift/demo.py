@@ -80,6 +80,7 @@ def run_demo(
     kill: bool = False,
     announce: Callable[[str], None] = print,
     keep: Path | None = None,
+    hold: float = 0.0,
 ) -> DemoResult:
     """Run one incident through the real agent process. With `kill`, press the kill switch during the soak window."""
     started = time.monotonic()
@@ -161,6 +162,9 @@ def run_demo(
         else:
             result.problems.append("no outcome within the time limit")
         if kill and result.killed:
+            if hold > 0:  # long enough for the dashboard to show the kill switch in force
+                announce(f"demo: the kill switch stays in force for {hold:g} s")
+                time.sleep(hold)
             killswitch.unkill(control, reason="demo over: the soak was interrupted on purpose", by="demo")
             announce("demo: unkill with a reason (traced); the agent role can log in again")
         result.trace = trace_path if trace_path.is_file() else None

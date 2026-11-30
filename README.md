@@ -16,7 +16,7 @@ chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies 
 prints one screen and exits 0 only if everything passed. You need Docker Desktop and Python 3.12+.
 
 **API keys:** none for the default run. A live run (your own model calls) needs **one Groq API key**, set in `.env` as
-`NS_LLM_API_KEY` (`cp .env.example .env`); the tier is whatever your Groq organization has.
+`NS_LLM_API_KEY` (`cp .env.example .env`); the tier is whatever your Groq organization has; every live run in this repository (the recordings, the 100 Trap Pack trials) was made on a **Groq free-tier account**.
 Groq's documented default limits for the two models we use are 30 requests a minute and 200,000 tokens a day, which a
 single incident (about 7,000 tokens) stays far under. No other key, and no partner account.
 
@@ -89,6 +89,7 @@ once (the "Rule of Two"). The full six-layer picture and the incident lifecycle 
 ```bash
 python -m nightshift demo              # about 30 seconds: a schedule delivers a broken batch to the real agent, which repairs it alone
 python -m nightshift demo --kill       # the same, then the kill switch pressed inside the soak window, then unkill with a reason
+python -m nightshift demo --kill --hold 8   # the same, with the kill left in force for 8 s so a dashboard can show it
 ```
 
 `demo` resets the sandbox, starts the real agent process (`python -m nightshift agent`, the same code the container runs) with a

@@ -490,7 +490,11 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
     try:
         outcome = run_demo(
-            delay=args.delay, soak=args.soak, kill=args.kill, keep=Path(args.keep) if args.keep else None
+            delay=args.delay,
+            soak=args.soak,
+            kill=args.kill,
+            keep=Path(args.keep) if args.keep else settings_for("control").traces_dir / "demo",
+            hold=args.hold,
         )
     except psycopg.OperationalError as error:
         print(
@@ -1108,7 +1112,15 @@ def build_parser() -> argparse.ArgumentParser:
     demo.add_argument(
         "--kill", action="store_true", help="press the kill switch during the soak window, then unkill with a reason"
     )
-    demo.add_argument("--keep", help="copy the agent's trace file into this folder")
+    demo.add_argument(
+        "--hold",
+        type=float,
+        default=0.0,
+        help="with --kill: seconds the kill stays in force before the unkill (default 0)",
+    )
+    demo.add_argument(
+        "--keep", help="copy the agent's trace file into this folder (default: traces/demo, where `latest` finds it)"
+    )
     demo.set_defaults(func=cmd_demo)
     sub.add_parser(
         "judge", help="everything a judge needs, in mock mode: scenarios, Trap Pack, gate suite, trace checks"

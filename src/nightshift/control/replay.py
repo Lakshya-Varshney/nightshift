@@ -40,7 +40,14 @@ from nightshift.agent.policy import evaluate, state_from_slice
 from nightshift.audit.checks import FILE_CHECKS, _file_findings
 from nightshift.audit.findings import finding_id
 from nightshift.contracts import PlanStep, TraceEvent
-from nightshift.control.trace import Fault, check_chain, compare_copies, read_database_events, read_file_events
+from nightshift.control.trace import (
+    Fault,
+    check_chain,
+    compare_copies,
+    find_trace_file,
+    read_database_events,
+    read_file_events,
+)
 from nightshift.intake import structure
 
 
@@ -320,8 +327,8 @@ def replay_run(connection: psycopg.Connection, run_id: str, traces_dir: Path | N
     if fault is not None:
         report.chain_ok, report.chain_fault = False, str(fault)
     if traces_dir is not None:
-        path = traces_dir / f"{run_id}.jsonl"
-        if path.exists():
+        path = find_trace_file(traces_dir, run_id)
+        if path is not None:
             file_events, file_fault = read_file_events(path)
             mismatch = file_fault or compare_copies(events, file_events)
             if mismatch is not None:

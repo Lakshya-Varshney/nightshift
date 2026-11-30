@@ -347,9 +347,13 @@ def verify_file(path: Path) -> VerifyReport:
     return VerifyReport(path.stem, len(events), 0, fault, file_only=True)
 
 
+EXTRA_TRACE_FOLDERS = ("examples", "demo", "judge")
+"""Folders under the traces folder that can hold a run's file copy besides the folder itself."""
+
+
 def find_trace_file(traces_dir: Path, run_id: str) -> Path | None:
-    """<traces_dir>/<run_id>.jsonl, or the curated copy under <traces_dir>/examples/."""
-    for folder in (traces_dir, traces_dir / "examples"):
+    """<traces_dir>/<run_id>.jsonl, or a copy under examples/ (curated), demo/ (`demo` keeps its trace there) or judge/."""
+    for folder in (traces_dir, *(traces_dir / name for name in EXTRA_TRACE_FOLDERS)):
         candidate = folder / f"{run_id}.jsonl"
         if candidate.is_file():
             return candidate
@@ -366,7 +370,10 @@ def latest_run_id(connection: psycopg.Connection | None, traces_dir: Path) -> st
         if row:
             return str(row[0])
     files = [
-        p for folder in (traces_dir, traces_dir / "examples") if folder.is_dir() for p in folder.glob("run-*.jsonl")
+        p
+        for folder in (traces_dir, *(traces_dir / name for name in EXTRA_TRACE_FOLDERS))
+        if folder.is_dir()
+        for p in folder.glob("run-*.jsonl")
     ]
     return max(files, key=lambda p: p.stat().st_mtime).stem if files else None
 
