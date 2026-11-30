@@ -64,3 +64,7 @@ node_modules/
 playwright-report/
 test-results/
 *.log
+
+# Re-created by `next dev` (agent rules for the Next.js template); not part of the project
+web/AGENTS.md
+docs/drafts/video-script.md

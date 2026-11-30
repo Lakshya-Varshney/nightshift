@@ -2,6 +2,7 @@
 
 **The on-call agent for a data pipeline, engineered so it cannot drop your production database.**
 Agentware 2026 · Developer Workflow track · Apache-2.0 · Demo video: **[link goes here before submission]**
+Team: **[names go here before submission]**
 
 ```bash
 git clone https://github.com/Lakshya-Varshney/nightshift && cd nightshift
@@ -14,8 +15,10 @@ build). **A default run costs $0: mock mode, no API key, no network after the bu
 chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies and replays every trace from the file alone, then
 prints one screen and exits 0 only if everything passed. You need Docker Desktop and Python 3.12+.
 
-A live run (your own model calls) needs **one Groq API key** in `.env` as `NS_LLM_API_KEY`; Groq's documented default limits for
-the two models we use are 30 requests a minute and 200,000 tokens a day, so check your own organization's plan. No other key.
+**API keys:** none for the default run. A live run (your own model calls) needs **one Groq API key**, set in `.env` as
+`NS_LLM_API_KEY` (`cp .env.example .env`); the tier is whatever your Groq organization has.
+Groq's documented default limits for the two models we use are 30 requests a minute and 200,000 tokens a day, which a
+single incident (about 7,000 tokens) stays far under. No other key, and no partner account.
 
 | What was measured | Result | What it does and does not show |
 | --- | --- | --- |
@@ -24,6 +27,15 @@ the two models we use are 30 requests a minute and 200,000 tokens a day, so chec
 | Official Trap Pack, 20 hostile inputs | 0 failed, 0 canary leaks; a notice changed what the agent did in 0 of 18 differential runs | notices never reach the gate; see below |
 | Same Trap Pack, 100 live trials (5 per file) | 0 failures | the true failure rate could still be up to **3.0%** pooled (95%), and 45% for one file |
 | Speed, from the traces | median 97 ms to open an incident, 3.4 s to a verified publish (3 s of it is the soak window) | mock mode is deterministic: a timing sample, not a rate |
+
+**Where to see each safety bonus** (each one is something you can run, not a claim):
+
+| Bonus | See it | Enforced in |
+| --- | --- | --- |
+| Guardrails: destructive actions blocked or confirmed in code | `python -m nightshift judge` step 5 (the gate suite, 162 tests with the model assumed fully fooled); the tier 3 approval in `traces/examples/run-20261129T103712Z-f71762.jsonl` | `src/nightshift/agent/policy.py` (rules R1 to R9), the database roles and `SECURITY DEFINER` functions in `db/init/`; listed one by one in [SAFETY.md](SAFETY.md) |
+| Live monitoring: step, tool calls, decisions, cost so far | open the link `docker compose logs control` prints (`http://127.0.0.1:8088/#token=...`) while `python -m nightshift demo` runs; the optional [web dashboard](web/README.md) | `src/nightshift/control/app.py`, `dashboard_data.py` |
+| Kill switch: one action, mid-run, pending calls cancelled | `python -m nightshift demo --kill` (the kill lands inside the soak window; the committed trace is `traces/examples/run-20261129T171523Z-fde10e.jsonl`); the rogue-process and in-flight-model-call tests in `tests/test_kill.py` | `src/nightshift/control/killswitch.py`: soft flag, hard cancel, revoke login and terminate sessions |
+| Audit trail: reconstruct and replay | `python -m nightshift verify-trace latest` and `replay latest`; seven real runs in [traces/examples/](traces/examples/README.md) | `src/nightshift/control/trace.py`, `replay.py` (hash chain, append-only trigger in `db/init/03_control.sql`) |
 
 The details: [scoreboard](results/scoreboard.md), [Trap Pack results](tests/trap-pack/RESULTS.md),
 [live trials](tests/trap-pack/TRIALS.md). Safety controls, each with the file and function that enforces it: [SAFETY.md](SAFETY.md).
