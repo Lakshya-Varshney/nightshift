@@ -192,7 +192,13 @@ async def run_scenario(name: str, settings: Settings, admin: psycopg.Connection,
         psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as work,
         psycopg.connect(settings.db.conninfo(), connect_timeout=5, autocommit=True) as trace_connection,
     ):
-        agent = Agent(run_settings, work, trace_connection, reports_dir=run_dir / "reports")
+        # The arrival check compares the file's receipt time with "now". Both must be on ONE timeline: this scenario passes a
+        # sandbox-calendar "now" (the batch hour plus 2h40), so the receipt must be stamped on that calendar too. Stamping it
+        # with the real clock made the scenario pass only before about 11:25 UTC on 2026-11-30 and fail for everyone after.
+        sandbox_clock = (
+            (lambda: SCENARIOS["clean"].default_hour + timedelta(minutes=5)) if name == "missing_batch" else None
+        )
+        agent = Agent(run_settings, work, trace_connection, reports_dir=run_dir / "reports", clock=sandbox_clock)
         before = _fingerprint(admin)
         outcome: Outcome | None = None
         try:

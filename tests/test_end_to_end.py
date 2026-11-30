@@ -433,11 +433,13 @@ def test_the_same_file_twice_is_skipped_and_does_nothing_new(rig: Callable[..., 
 
 
 def test_a_missing_batch_is_escalated_once_after_the_learned_deadline(rig: Callable[..., Rig]) -> None:
-    r = rig()
+    hour = SCENARIOS["clean"].default_hour
+    # One timeline: the receipt and the arrival check are both on the sandbox calendar. With the real clock this test passed
+    # only until 11:25 UTC on 2026-11-30 (the real receipt time had to be 75 minutes before the sandbox "now").
+    r = rig(clock=lambda: hour + timedelta(minutes=5))
     assert r.agent.check_arrivals() is None  # nothing has landed yet, so nothing is expected
     first = r.run("clean")
     assert first.result == "published"
-    hour = SCENARIOS["clean"].default_hour
     assert r.agent.check_arrivals(hour + timedelta(hours=1, minutes=9)) is None  # before the deadline
     late = r.agent.check_arrivals(hour + timedelta(hours=2, minutes=40))
     assert late is not None and late.result == "escalated" and late.report is not None
