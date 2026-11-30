@@ -9,7 +9,7 @@ Everything below cites `path:line` from the repo as it is now.
 | --- | --- | --- |
 | Agent core | `src/nightshift/agent/` (`policy.py` gate, `executor.py`, `verifier.py`, `diagnoser.py`, `planner.py`, `fastpath.py`, `limits.py`, `loop.py`, `kill.py`) | Runs as role `ns_agent`, container `agent`. No HTTP server |
 | Control plane | `src/nightshift/control/` (`app.py`, `dashboard_data.py`, `approvals.py`, `killswitch.py`, `trace.py`, `replay.py`, `notice_inbox.py`) | FastAPI, role `ns_control`, container `control`, port 8088 |
-| **Existing frontend** | `src/nightshift/control/static/dashboard.html` (365 lines) | One vanilla-JS page, SSE, no build step. Served by `GET /` (`app.py:102`). Covered by `tests/test_dashboard.py` |
+| **Existing frontend** | the old built-in `dashboard.html` (removed in D-035) (365 lines) | One vanilla-JS page, SSE, no build step. Served by `GET /` (`app.py:102`). Covered by `tests/test_dashboard.py` |
 | Database | `db/init/01..08_*.sql` | Schemas `raw staging quarantine prod meta control` |
 | Evidence | `traces/examples/*.jsonl` (4 real runs, 99 events), `results/morning_report.md`, `results/scoreboard.md`, `results/scenarios.txt`, `tests/trap-pack/` | Static real outputs, usable as snapshots |
 | Infra | `docker-compose.yml`, `Dockerfile` | Services `db` (5433), `agent`, `control` (127.0.0.1:8088) |

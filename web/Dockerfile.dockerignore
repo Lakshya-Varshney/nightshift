@@ -1,0 +1,10 @@
+# Used instead of the repository's .dockerignore when building web/Dockerfile (BuildKit looks for <Dockerfile>.dockerignore first).
+**/node_modules
+**/.next
+**/.next-*
+web/test-results
+web/playwright-report
+web/tests
+.git
+.venv
+**/__pycache__

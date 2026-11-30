@@ -347,6 +347,14 @@ safely 2 to 3) because a truncated JSON file is untidy, not hostile.
 - **Found by the fresh-clone test:** `judge` exited 0 when pytest was not installed. It now fails, and the README installs `".[dev]"`.
 
 
+## D-035: One dashboard: web/ replaces the built-in page, and runs in compose (2026-11-30)
+
+- **Changed.** Deleted the old built-in page (`dashboard.html`, in the control package's static folder) and the package-data line for it. `GET /` on the control plane is now a one-line text pointer; the service is an HTTP API only (`/api/*`, `/healthz`, `POST /notices`, `POST /alerts`). Added `web/Dockerfile` (node:22-slim, digest-pinned, built in live mode with the proxy pointed at `http://control:8088`) and a `web` service in `docker-compose.yml`: `127.0.0.1:3000`, on `control_net` only, healthcheck, depends on `control`. The control service allows `Host: control` (`NS_CONTROL_ALLOWED_HOSTS`) because the proxy forwards the destination host. The service log now prints the token for the dashboard's sign-in box instead of a `#token=` link.
+- **Why.** The principal asked for the new dashboard to be the one dashboard and to be wired into compose, so a judge who runs `docker compose up` gets the better page, and the demo video is made from it.
+- **Given up, stated plainly.** (1) The kill, unkill, approve and deny **buttons** are gone: the new dashboard is read-only by design. Those actions remain `python -m nightshift kill`, `unkill` and `approvals approve|deny` (and the HTTP endpoints, with the token), so the kill switch and approvals still work and are still traced; the dashboard shows the kill state and pending approvals. (2) `docker compose up` now also builds a Node image: about 2.5 minutes more on a warm machine, and a Node dependency fetch (npm) at build time. (3) Opening `127.0.0.1:8088` in a browser no longer shows a page.
+- **Unchanged.** The agent still has no route to the control plane (it is not on `control_net`; checked after the change: the name does not resolve from the agent container). Every `/api` call still needs the token. The web app still sends no non-GET request.
+- **Rubric.** Demo (the video shows the dashboard judges will see), Engineering (one dashboard, one source), Reliability (CI builds the image on Linux). Risk accepted: the extra build step in the judge path; CI runs it on every push.
+
 ## D-034: Time-independence of the scenario table (2026-11-30)
 
 - **Found** while recording the demo video: `judge` failed at about 11:35 UTC on 2026-11-30 because the `missing_batch` scenario mixed the real clock (the receipt time) with a sandbox-calendar "now" (12:40 UTC on 2026-11-30). It would have failed for every judge after that moment. Fixed in `src/nightshift/chaos/results.py` and `tests/test_end_to_end.py`; `tests/test_scenario_clock.py` guards it by moving the wall clock to 2031.

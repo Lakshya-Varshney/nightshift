@@ -63,6 +63,15 @@ jobs:
           set -o pipefail
           bash quickstart.sh 2>&1 | tee quickstart.log
 
+      - name: The dashboard is up, refuses requests without the token, and the agent cannot reach the control plane
+        run: |
+          curl -fsS -o /dev/null http://127.0.0.1:3000/
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ns/api/state); echo "no token: $code"; test "$code" = "401"
+          token=$(docker compose logs control | grep 'paste this token' | tail -1 | sed 's/.*box: //' | tr -d '[:space:]')
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-NightShift-Token: $token" http://127.0.0.1:3000/ns/api/state); echo "with token: $code"; test "$code" = "200"
+          if docker compose exec -T agent python -c "import socket; socket.create_connection(('control', 8088), 3)"; then echo "the agent reached the control plane"; exit 1; fi
+          echo "the agent cannot reach the control plane"
+
       - name: The application process is not root, and it can write the bind-mounted folders
         run: |
           uid=$(docker compose run --rm --no-deps agent python -c "import os; print(os.getuid())")
@@ -230,6 +239,8 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - name: Build for arm64 (not pushed)
         run: docker buildx build --platform linux/arm64 --load -t nightshift:arm64 .
+      - name: Build the dashboard image for arm64 (not pushed)
+        run: docker buildx build --platform linux/arm64 --load -f web/Dockerfile -t nightshift-web:arm64 .
       - name: The entrypoint runs the application as uid 10001 under arm64
         run: |
           uid=$(docker run --rm --platform linux/arm64 nightshift:arm64 python -c "import os, nightshift; print(os.getuid())")

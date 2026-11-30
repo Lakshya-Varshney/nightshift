@@ -10,10 +10,13 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]" -c
 docker compose up -d --wait && python -m nightshift judge
 ```
 
-`judge` takes **about 4 to 5 minutes** after the images are built (the whole setup is about 5 to 10 minutes, mostly the first image
-build). **A default run costs $0: mock mode, no API key, no network after the build.** It runs a demo incident unattended, all 25
+`judge` takes **about 4 to 5 minutes** after the images are built (the whole setup is about 7 to 12 minutes, mostly the first image
+builds: the agent image and the dashboard image). **A default run costs $0: mock mode, no API key, no network after the build.** It runs a demo incident unattended, all 25
 chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies and replays every trace from the file alone, then
 prints one screen and exits 0 only if everything passed.
+
+**To watch it:** `docker compose up` also starts the dashboard at <http://127.0.0.1:3000> (localhost only, read-only). Its sign-in box wants the
+token: `docker compose logs control | grep "paste this token"`.
 
 **You need:** Docker with Compose v2 (the `docker compose` command, not the old `docker-compose`; `--wait` needs v2.1.1 or newer) and
 **Python 3.12 or newer** (check with `python3 --version`).
@@ -48,7 +51,7 @@ single incident (about 7,000 tokens) stays far under. No other key, and no partn
 | Bonus | See it | Enforced in |
 | --- | --- | --- |
 | Guardrails: destructive actions blocked or confirmed in code | `python -m nightshift judge` step 5 (the gate suite, 162 tests with the model assumed fully fooled); the tier 3 approval in `traces/examples/run-20261129T103712Z-f71762.jsonl` | `src/nightshift/agent/policy.py` (rules R1 to R9), the database roles and `SECURITY DEFINER` functions in `db/init/`; listed one by one in [SAFETY.md](SAFETY.md) |
-| Live monitoring: step, tool calls, decisions, cost so far | open the link `docker compose logs control` prints (`http://127.0.0.1:8088/#token=...`) while `python -m nightshift demo` runs; the optional [web dashboard](web/README.md) | `src/nightshift/control/app.py`, `dashboard_data.py` |
+| Live monitoring: step, tool calls, decisions, cost so far | open the dashboard at `http://127.0.0.1:3000` (the `web` service) and paste the token `docker compose logs control` prints, while `python -m nightshift demo` runs; see [web/README.md](web/README.md) | `src/nightshift/control/app.py`, `dashboard_data.py` |
 | Kill switch: one action, mid-run, pending calls cancelled | `python -m nightshift demo --kill` (the kill lands inside the soak window; the committed trace is `traces/examples/run-20261129T171523Z-fde10e.jsonl`); the rogue-process and in-flight-model-call tests in `tests/test_kill.py` | `src/nightshift/control/killswitch.py`: soft flag, hard cancel, revoke login and terminate sessions |
 | Audit trail: reconstruct and replay | `python -m nightshift verify-trace latest` and `replay latest`; seven real runs in [traces/examples/](traces/examples/README.md) | `src/nightshift/control/trace.py`, `replay.py` (hash chain, append-only trigger in `db/init/03_control.sql`) |
 
@@ -112,19 +115,18 @@ short soak, and lets a **scheduler job, not a typed command,** drop a batch with
 seconds later. You watch the agent audit it, fail to find a known signature, ask the model, get one supported hypothesis, plan a
 single `map_column` repair, pass it through the gate, verify it independently and publish. It then checks its own trace: the hash
 chain, a replay with no model call, and that no model request went unrecorded. `--kill` shows the kill switch in the middle of that
-work. The dashboard: open the link printed by `docker compose logs control` (it looks like `http://127.0.0.1:8088/#token=...`). The
-token is made when the control service starts and the agent container does not have it, so a compromised agent cannot press KILL,
-unkill or approve through the page's API.
+work. The dashboard: open `http://127.0.0.1:3000` and paste the token that `docker compose logs control` prints (the line says "paste this
+token into the dashboard's sign-in box"). The token is made when the control service starts and the agent container does not have it, so a
+compromised agent cannot press kill, unkill or approve through the control plane's API.
 
-## The dashboards
+## The dashboard
 
-Two views of the same control plane, both read-only for the agent's data:
-
-- **Built in** (`http://127.0.0.1:8088/#token=...`, no build step): live state, the trace stream, the cost meter, pending approvals
-  with approve and deny buttons, and the kill button.
-- **`web/`** (Next.js, [web/README.md](web/README.md)): a read-only dashboard with an incident timeline, the gate ledger, replays of the
-  committed example runs, and a trace-chain page that re-verifies every hash in the browser. `cd web && npm ci && npm run dev` shows saved
-  real snapshots with no stack and no token.
+`docker compose up` starts it as the `web` service (Next.js, [web/README.md](web/README.md)): `http://127.0.0.1:3000`, localhost only, signed
+in with the control token. It shows the live incident timeline, the hypothesis ledger, every gate decision with its rule ids, pending
+approvals, budgets, the cost meter (`$0` in mock mode), a trace-chain page that re-verifies every hash in the browser, and replays of the
+committed example runs. **It is read-only.** The write paths are the CLI: `python -m nightshift kill`, `unkill --reason ...` and
+`approvals approve|deny`. The control plane on `127.0.0.1:8088` is an API only and serves no page. Without Docker,
+`cd web && npm ci && npm run dev` shows saved real snapshots with no stack and no token.
 
 ## Live mode
 

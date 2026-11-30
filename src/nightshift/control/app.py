@@ -1,7 +1,10 @@
-"""The control plane's web app: the live dashboard, the kill button and the approvals (CLAUDE.md section 12).
+"""The control plane's HTTP API: the live state and stream, the kill endpoint and the approvals (CLAUDE.md section 12).
 
-    GET  /                          the dashboard: one HTML page, vanilla JS, server-sent events, no build step
-    GET  /api/state                 one snapshot of everything the page shows
+The dashboard is the separate Next.js app in `web/` (the `web` compose service, port 3000). It reads this API through a same-origin
+proxy and cannot change anything; `python -m nightshift kill`, `unkill` and `approvals` are the write paths a person uses.
+
+    GET  /                          a one-line pointer to the dashboard (no page is served from here)
+    GET  /api/state                 one snapshot of everything the dashboard shows
     GET  /api/events                the live stream (server-sent events): a snapshot every second and each trace event as it
                                     is written. `?max_seconds=N` ends the stream after N seconds, for tests and curl
     POST /api/kill                  one action stops everything (all three layers; see control/killswitch.py)
@@ -12,10 +15,10 @@
 The service runs as ns_control and never has the LLM key.
 
 Who may call it (D-029). Every /api/* route, POST /notices and POST /alerts needs a secret TOKEN: a random value made when the service starts
-(or `NS_CONTROL_TOKEN`), printed once in the service log as a link ending `#token=...`, and never given to the agent
+(or `NS_CONTROL_TOKEN`), printed once in the service log (the dashboard asks for it in a password box), and never given to the agent
 container. A header check alone is not enough: a process in the agent container can reach the published port through the
 Docker host and forge `Host: 127.0.0.1` and `X-NightShift: 1`, so only a secret the agent cannot read tells the person at
-the keyboard from a compromised agent. The token travels in the `X-NightShift-Token` header (the page sets it) or, for the
+the keyboard from a compromised agent. The token travels in the `X-NightShift-Token` header (the dashboard sets it) or, for the
 event stream, which cannot set headers, in `?token=`. On top of that every POST needs `X-NightShift: 1`, and every /api call
 a Host (and Origin, if sent) that is this machine, with no `user@` trick in the Host, which stops DNS rebinding. Bind it to
 localhost (compose publishes the port on 127.0.0.1 only).
@@ -29,14 +32,13 @@ import secrets
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import psycopg
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from nightshift import __version__
@@ -44,7 +46,6 @@ from nightshift.config import Settings
 from nightshift.control import approvals, dashboard_data, killswitch, notice_inbox
 
 PORT = 8088
-STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
 ACTION_HEADER = "x-nightshift"
 TOKEN_HEADER = "x-nightshift-token"
@@ -100,8 +101,12 @@ def create_app(
             raise HTTPException(403, "missing the X-NightShift header: a call from another site is refused")
 
     @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(STATIC / "dashboard.html", media_type="text/html")
+    def index() -> PlainTextResponse:
+        web_port = os.environ.get("NS_WEB_PORT_PUBLIC") or "3000"
+        return PlainTextResponse(
+            f"NightShift control plane (API only). The dashboard is at http://127.0.0.1:{web_port}/ ; "
+            "its sign-in box asks for the token printed in this service's log.\n"
+        )
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:
@@ -265,9 +270,9 @@ def main() -> int:
     service = app or create_app()
     host = os.environ.get("NS_CONTROL_HOST", "127.0.0.1")
     port_shown = os.environ.get("NS_CONTROL_PORT_PUBLIC") or os.environ.get("NS_CONTROL_PORT") or str(PORT)
-    print(
-        f"control plane: open http://127.0.0.1:{port_shown}/#token={service.state.token}  (the token never leaves this log)",
-        flush=True,
-    )
+    web_port = os.environ.get("NS_WEB_PORT_PUBLIC") or "3000"
+    print(f"control plane: API on 127.0.0.1:{port_shown}; the dashboard is http://127.0.0.1:{web_port}/", flush=True)
+    print(f"control plane: paste this token into the dashboard's sign-in box: {service.state.token}", flush=True)
+    print("control plane: (the token never leaves this log)", flush=True)
     uvicorn.run(service, host=host, port=PORT, log_level="info")
     return 0

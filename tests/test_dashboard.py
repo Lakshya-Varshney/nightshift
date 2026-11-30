@@ -1,8 +1,8 @@
-"""The control service: the page, the guarded POSTs, the live stream, the kill endpoint and approvals over HTTP.
+"""The control service's HTTP API: the guarded POSTs, the live stream, the kill endpoint and approvals over HTTP.
 
-The service runs for real (uvicorn in a thread, the control role against the compose database). Pressing "the kill button"
-here means sending the exact request the page's script sends; the page's own click handler is checked separately by
-reading the script, and by a browser run reported with the commit.
+The service runs for real (uvicorn in a thread, the control role against the compose database). The dashboard is the separate
+`web/` app (read-only; its own tests live in web/tests), so "pressing the kill button" here means sending the exact request a
+client would send to POST /api/kill.
 """
 
 from __future__ import annotations
@@ -104,17 +104,12 @@ def stream_events(
 # ---------------------------------------------------------------- the page
 
 
-def test_the_dashboard_page_has_every_part_the_brief_asks_for_and_renders_text_safely(base: str) -> None:
+def test_the_root_is_a_pointer_to_the_dashboard_and_no_page_is_served_from_the_control_plane(base: str) -> None:
     r = httpx.get(base + "/")
-    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    page = r.text
-    for part in ("id=\"kill\"", "id=\"state\"", "id=\"money\"", "id=\"ledger\"", "id=\"gate\"", "id=\"approvals\"",
-                 "id=\"trace\"", "id=\"tools\"", "id=\"meters\"", "id=\"score\"", "EventSource(\"/api/events?token="):  # fmt: skip
-        assert part in page, part
-    assert "innerHTML" not in page and "insertAdjacentHTML" not in page and "document.write" not in page
-    assert "https://" not in page and "http://" not in page.replace("http://www.w3.org", ""), "no external resource"
-    assert "$0" in page and "mock" in page.lower()
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    assert "dashboard" in r.text and "<html" not in r.text.lower() and TOKEN not in r.text
     assert httpx.get(base + "/healthz").json()["ok"] is True
+    assert not (Path(__file__).parent.parent / "src" / "nightshift" / "control" / "static").exists()
 
 
 def test_the_state_snapshot_carries_everything_the_page_draws(base: str) -> None:
@@ -324,7 +319,7 @@ def test_a_read_with_the_token_but_a_foreign_or_userinfo_host_is_refused(base: s
     assert httpx.get(base + "/api/state", headers={**AUTH, "Origin": "http://evil.example.com"}).status_code == 403
 
 
-def test_the_page_and_the_health_check_stay_open_and_carry_no_secret(base: str) -> None:
+def test_the_pointer_and_the_health_check_stay_open_and_carry_no_secret(base: str) -> None:
     assert httpx.get(base + "/").status_code == 200 and TOKEN not in httpx.get(base + "/").text
     assert httpx.get(base + "/healthz").status_code == 200
 

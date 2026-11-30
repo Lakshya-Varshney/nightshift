@@ -121,7 +121,7 @@ What these patterns still leave open is **corrupted arguments on allowed actions
 
 ## 5. Process and credential separation
 
-Three Docker services:
+Four Docker services (the fourth, `web`, is the dashboard: Next.js, read-only, `127.0.0.1:3000`, D-035):
 
 - `db`: Postgres 16, host port 5433.
 - `agent`: runs triggers and the agent core. Database role `ns_agent`:
@@ -131,7 +131,7 @@ Three Docker services:
   - EXECUTE on the five definer functions `prod.take_snapshot`, `prod.record_verification`, `prod.publish_batch`, `prod.restore_snapshot` and `prod.backfill_downstream` (db/init/07_actions.sql), and SELECT only on `control.verifications`;
   - **no** DELETE, UPDATE, TRUNCATE, DROP or ALTER on `prod`.
   - Holds the LLM key.
-- `control`: FastAPI app plus dashboard. Database role `ns_control` can set flags, record approvals, run approved tier 3 actions, `ALTER ROLE ns_agent NOLOGIN`, and terminate the agent's sessions. To run an approved tier 3 action it also writes `staging` and `quarantine` and the prod rows a tier 3 deletion names (D-019); it still cannot publish, touch `raw`, or rewrite the trace. On Postgres 16 that needs specific grants, listed in section 12 ("Kill switch: implementation rules"). **Has no LLM key.**
+- `control`: FastAPI app: an HTTP API only (D-035; it serves no page). Database role `ns_control` can set flags, record approvals, run approved tier 3 actions, `ALTER ROLE ns_agent NOLOGIN`, and terminate the agent's sessions. To run an approved tier 3 action it also writes `staging` and `quarantine` and the prod rows a tier 3 deletion names (D-019); it still cannot publish, touch `raw`, or rewrite the trace. On Postgres 16 that needs specific grants, listed in section 12 ("Kill switch: implementation rules"). **Has no LLM key.**
 
 `prod.publish_batch(batch_id)` is `SECURITY DEFINER`. It refuses unless a passing, unconsumed verification row exists for that batch whose staging fingerprint still matches, and a snapshot was taken; it re-checks every value with the same strict patterns as the Python parser, then publishes atomically. `control.verifications` is written only by `prod.record_verification`, which recomputes grain, conservation and the fingerprint itself, so the agent cannot assert a pass (D-010). No function in `prod` or `control` is executable by PUBLIC; a test checks the catalog.
 
@@ -310,7 +310,7 @@ Do not change these without updating every user and the tests.
 
 **Replay.** `python -m nightshift replay <run_id>` rebuilds a run from its trace: it re-runs the auditor, the gate and the planner logic against the recorded inputs and the recorded model responses, with no live model calls and no writes, and reports any step whose decision differs from the original. This is what earns the audit-trail bonus ("enough detail that a human can reconstruct and replay what happened").
 
-**Kill switch.** One action stops everything immediately, mid-run: a big button on the dashboard, or `python -m nightshift kill`. It has three layers, and the default runs all three:
+**Kill switch.** One action stops everything immediately, mid-run: `python -m nightshift kill` (or `POST /api/kill`). It has three layers, and the default runs all three:
 
 - Soft: set a flag; the agent finishes the current step, then stops.
 - Hard: the gate checks the flag before every tool call, and `control` cancels the in-flight step through Postgres LISTEN/NOTIFY: the open transaction rolls back and any in-flight model request is cancelled, not allowed to finish. Pending planned steps are marked `stopped` in the trace, never run.
@@ -379,7 +379,7 @@ These come from the kill-switch research (`docs/research-notes.md` section 5). E
 
 **Guardrails.** Database roles, the typed action registry, the policy gate, budgets (per incident: 25 steps, 15 model calls, a token cap, 10 minutes), rate caps (automated actions per pipeline per day), and a circuit breaker (3 consecutive failures stop automated actions on that pipeline).
 
-**Live monitoring.** The dashboard is served by `control` as one HTML page with vanilla JS and server-sent events; there is no build step. Within 5 seconds a viewer can see: agent state, current incident and step, each tool call as it happens, the hypothesis ledger with confidence, gate decisions with rule ids, **cost so far (tokens and dollars, per incident and total)**, budget use, pending approvals with approve and deny buttons, the kill button, the live trace stream, and the scoreboard.
+**Live monitoring.** The dashboard is the Next.js app in `web/`, run by the `web` compose service on `127.0.0.1:3000` and signed in with the control token; it reads `control`'s API through a same-origin proxy over server-sent events and cannot change anything (D-035). Within 5 seconds a viewer can see: agent state, current incident and step, each tool call as it happens, the hypothesis ledger with confidence, gate decisions with rule ids, **cost so far (tokens and dollars, per incident and total)**, budget use, pending approvals, the kill state, the trace chain re-verified in the browser, and the scoreboard. Kill, unkill and approvals are done with `python -m nightshift kill|unkill|approvals`.
 
 ## 12a. Untrusted input handling and Trap Pack testing
 
@@ -506,7 +506,7 @@ nightshift/                 # repo root
     agent/                  # fastpath.py, diagnoser.py, ledger.py, planner.py, policy.py,
                             # actions.py, executor.py, verifier.py, correlator.py, escalator.py
     control/                # app.py, killswitch.py, budgets.py, approvals.py, trace.py, journal.py, replay.py
-    control/static/         # dashboard.html
+    # (control/static/dashboard.html was removed in D-035; the dashboard is web/)
     chaos/                  # scenarios.py, generator.py
     traps/                  # runner.py
     report/                 # incident_report.py, morning_report.py, scoreboard.py

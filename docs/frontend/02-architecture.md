@@ -1,5 +1,7 @@
 # Frontend architecture (web/)
 
+**Update 2026-11-30 (D-035): this is now the only dashboard.** The old `control/static/dashboard.html` fallback was removed and `docker compose up` builds and runs this app as the `web` service; the "frontend only, nothing outside web/" limit below describes the original branch.
+
 Built 2026-11-29 to 2026-11-30 on branch `frontend-v2`. Frontend only: nothing outside `web/`, `scripts/`, `docs/frontend/`, `design/`, `.claude/`, `.mcp.json` and `.gitignore` was changed. The control plane, database, Docker files, tests and `dashboard.html` are untouched (`GET /` on :8088 still returns 200).
 
 ## What it is

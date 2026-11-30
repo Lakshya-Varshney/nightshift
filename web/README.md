@@ -2,11 +2,11 @@
 
 A read-only Next.js 16 dashboard for the NightShift control plane: the live incident, the hypothesis ledger, every gate decision with its
 rule ids, pending approvals, budgets and cost, the trace chain re-verified in the browser, and replays of the committed example runs.
-It is a second view next to the built-in page the control service already serves on port 8088 (no build step). Judges do not need it:
-`python -m nightshift judge` is the judge path.
+It is the only dashboard: `docker compose up` builds and starts it as the `web` service on `http://127.0.0.1:3000` (the control service on
+:8088 is an API and serves no page). `python -m nightshift judge` is still the judge path and does not need it.
 
 **It cannot change anything.** There is no POST helper in the client, and a test fails if any non-GET request is sent. There are no
-approve, deny, kill or unkill buttons; those stay in the control plane's own page and in `python -m nightshift kill`. The token is typed
+approve, deny, kill or unkill buttons; those are `python -m nightshift kill`, `unkill` and `approvals`. The token is typed
 into a password field and kept in memory only (never in a URL, storage, cookie or the bundle).
 
 ## Run it (no stack, no token)
@@ -25,6 +25,7 @@ and secrets (`node scripts/capture-snapshots.mjs scan web/snapshots`, from the r
 ```bash
 docker compose up -d --wait                        # from the repo root
 cd web && NEXT_PUBLIC_DATA_MODE=live npm run dev   # the page asks for the token printed by `docker compose logs control`
+# (not needed if you only want the compose `web` service: open http://127.0.0.1:3000)
 ```
 
 `NEXT_PUBLIC_DATA_MODE` is fixed at build time. The page reaches the control plane through a same-origin proxy (`/ns/*`, in

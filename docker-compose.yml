@@ -1,7 +1,8 @@
 # NightShift: three services with separate credentials.
 #   db       Postgres 16, host port 5433.
 #   agent    runs triggers and the agent core. Role ns_agent. The only service that gets the LLM key.
-#   control  FastAPI control plane. Role ns_control. Never gets the LLM key.
+#   control  FastAPI control plane (an API; no page). Role ns_control. Never gets the LLM key.
+#   web      the dashboard (Next.js, web/). Read-only; reaches control over control_net. http://127.0.0.1:3000
 #
 # Every ${VAR:-default} falls back to the dev default in .env.example, so a judge can run
 # `docker compose up -d` with no .env at all. Per-service environment is explicit on purpose:
@@ -127,6 +128,10 @@ services:
       # made at start and printed in this service's log. It is passed to this service only.
       NS_CONTROL_TOKEN: ${NS_CONTROL_TOKEN:-}
       NS_CONTROL_PORT_PUBLIC: ${NS_CONTROL_PORT:-8088}
+      NS_WEB_PORT_PUBLIC: ${NS_WEB_PORT:-3000}
+      # The dashboard container proxies to this service by its name on control_net, so that Host is allowed. The agent is not on
+      # control_net and cannot reach it; every /api call still needs the token.
+      NS_CONTROL_ALLOWED_HOSTS: control
       NS_LLM_MODE: ${NS_LLM_MODE:-mock}
       NS_PRICE_INPUT: ${NS_PRICE_INPUT:-0.15}
       NS_PRICE_OUTPUT: ${NS_PRICE_OUTPUT:-0.60}
@@ -144,7 +149,7 @@ services:
       NS_CONTROL_HOST: 0.0.0.0  # inside the container; the published port below is localhost only
       NS_TRACES_DIR: /data/traces
       NS_OUTBOX_DIR: /data/outbox
-    # Localhost only: the page can stop the agent and approve actions, so it is not published to the network.
+    # Localhost only: this API can stop the agent and approve actions, so it is not published to the network.
     ports:
       - "127.0.0.1:${NS_CONTROL_PORT:-8088}:8088"
     volumes:
@@ -155,6 +160,26 @@ services:
       interval: 10s
       timeout: 10s
       retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    image: nightshift-web:dev
+    networks: [control_net]
+    depends_on:
+      control:
+        condition: service_healthy
+    # Localhost only, like the control plane: after signing in with the token it shows everything the control plane shows.
+    ports:
+      - "127.0.0.1:${NS_WEB_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
       start_period: 15s
     restart: unless-stopped
 
