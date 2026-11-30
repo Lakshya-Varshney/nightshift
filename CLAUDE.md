@@ -121,7 +121,7 @@ What these patterns still leave open is **corrupted arguments on allowed actions
 
 ## 5. Process and credential separation
 
-Four Docker services (the fourth, `web`, is the dashboard: Next.js, read-only, `127.0.0.1:3000`, D-035):
+Four Docker services (the fourth, `web`, is the dashboard: Next.js, `127.0.0.1:3000`, read-only until Operator mode is on, D-035, D-036):
 
 - `db`: Postgres 16, host port 5433.
 - `agent`: runs triggers and the agent core. Database role `ns_agent`:
@@ -379,7 +379,7 @@ These come from the kill-switch research (`docs/research-notes.md` section 5). E
 
 **Guardrails.** Database roles, the typed action registry, the policy gate, budgets (per incident: 25 steps, 15 model calls, a token cap, 10 minutes), rate caps (automated actions per pipeline per day), and a circuit breaker (3 consecutive failures stop automated actions on that pipeline).
 
-**Live monitoring.** The dashboard is the Next.js app in `web/`, run by the `web` compose service on `127.0.0.1:3000` and signed in with the control token; it reads `control`'s API through a same-origin proxy over server-sent events and cannot change anything (D-035). Within 5 seconds a viewer can see: agent state, current incident and step, each tool call as it happens, the hypothesis ledger with confidence, gate decisions with rule ids, **cost so far (tokens and dollars, per incident and total)**, budget use, pending approvals, the kill state, the trace chain re-verified in the browser, and the scoreboard. Kill, unkill and approvals are done with `python -m nightshift kill|unkill|approvals`.
+**Live monitoring.** The dashboard is the Next.js app in `web/`, run by the `web` compose service on `127.0.0.1:3000` and signed in with the control token; it reads `control`'s API through a same-origin proxy over server-sent events; it changes nothing unless Operator mode is on (D-036). Within 5 seconds a viewer can see: agent state, current incident and step, each tool call as it happens, the hypothesis ledger with confidence, gate decisions with rule ids, **cost so far (tokens and dollars, per incident and total)**, budget use, pending approvals, the kill state, the trace chain re-verified in the browser, and the scoreboard. Kill, unkill, approve and deny are buttons in Operator mode (typed name and reason, second click to confirm) and also `python -m nightshift kill|unkill|approvals`.
 
 ## 12a. Untrusted input handling and Trap Pack testing
 

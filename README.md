@@ -15,7 +15,7 @@ builds: the agent image and the dashboard image). **A default run costs $0: mock
 chaos scenarios, the Trap Pack, the assume-compromised gate suite, and verifies and replays every trace from the file alone, then
 prints one screen and exits 0 only if everything passed.
 
-**To watch it:** `docker compose up` also starts the dashboard at <http://127.0.0.1:3000> (localhost only, read-only). Its sign-in box wants the
+**To watch it:** `docker compose up` also starts the dashboard at <http://127.0.0.1:3000> (localhost only). Its sign-in box wants the
 token: `docker compose logs control | grep "paste this token"`.
 
 **You need:** Docker with Compose v2 (the `docker compose` command, not the old `docker-compose`; `--wait` needs v2.1.1 or newer) and
@@ -124,8 +124,9 @@ compromised agent cannot press kill, unkill or approve through the control plane
 `docker compose up` starts it as the `web` service (Next.js, [web/README.md](web/README.md)): `http://127.0.0.1:3000`, localhost only, signed
 in with the control token. It shows the live incident timeline, the hypothesis ledger, every gate decision with its rule ids, pending
 approvals, budgets, the cost meter (`$0` in mock mode), a trace-chain page that re-verifies every hash in the browser, and replays of the
-committed example runs. **It is read-only.** The write paths are the CLI: `python -m nightshift kill`, `unkill --reason ...` and
-`approvals approve|deny`. The control plane on `127.0.0.1:8088` is an API only and serves no page. Without Docker,
+committed example runs. **It is read-only until you turn Operator mode on** (left menu, then type your name and a reason): then Kill,
+Unkill and, on a pending approval, Approve and Deny appear. Kill, approve and unkill take a second click to confirm; every action is traced.
+The same actions are the CLI: `python -m nightshift kill`, `unkill --reason ...` and `approvals approve|deny`. The control plane on `127.0.0.1:8088` is an API only and serves no page. Without Docker,
 `cd web && npm ci && npm run dev` shows saved real snapshots with no stack and no token.
 
 ## Live mode

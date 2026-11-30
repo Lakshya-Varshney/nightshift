@@ -64,15 +64,19 @@ export const useToken = create<TokenState>((set) => ({
 }));
 
 /**
- * Operator mode. Off at every load, never persisted, live mode only. This phase has the store and the banner only:
- * there are NO write controls yet (their response shapes have not been observed). `canWrite` is what a future write
- * button must check before it can be enabled.
+ * Operator mode. Off at every load, never persisted, live mode only. Every write button (kill, unkill, approve, deny) is
+ * rendered and enabled only when `canWrite` is true, and sends through postAction() in lib/api/client.ts. `lastResult` is
+ * the plain sentence for the last action (text only, never HTML); `busy` blocks a second click while one is in flight.
  */
 type OperatorState = {
   enabled: boolean;
   by: string;
   reason: string;
   lastActivityMs: number;
+  busy: boolean;
+  lastResult: { ok: boolean; text: string; atMs: number } | null;
+  setBusy: (v: boolean) => void;
+  setResult: (ok: boolean, text: string) => void;
   enable: (token: string | null) => boolean;
   disable: () => void;
   setBy: (v: string) => void;
@@ -85,12 +89,16 @@ export const useOperator = create<OperatorState>((set) => ({
   by: "",
   reason: "",
   lastActivityMs: 0,
+  busy: false,
+  lastResult: null,
+  setBusy: (busy) => set({ busy, lastActivityMs: Date.now() }),
+  setResult: (ok, text) => set({ lastResult: { ok, text, atMs: Date.now() }, busy: false, lastActivityMs: Date.now() }),
   enable: (token) => {
     if (DATA_MODE !== "live" || !token) return false; // live mode with a token only
     set({ enabled: true, lastActivityMs: Date.now() });
     return true;
   },
-  disable: () => set({ enabled: false, by: "", reason: "" }),
+  disable: () => set({ enabled: false, by: "", reason: "", busy: false, lastResult: null }),
   setBy: (by) => set({ by, lastActivityMs: Date.now() }),
   setReason: (reason) => set({ reason, lastActivityMs: Date.now() }),
   touch: () => set({ lastActivityMs: Date.now() }),

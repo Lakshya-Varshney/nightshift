@@ -1,13 +1,16 @@
 # NightShift dashboard (`web/`)
 
-A read-only Next.js 16 dashboard for the NightShift control plane: the live incident, the hypothesis ledger, every gate decision with its
+A Next.js 16 dashboard for the NightShift control plane (read-only until Operator mode is turned on): the live incident, the hypothesis ledger, every gate decision with its
 rule ids, pending approvals, budgets and cost, the trace chain re-verified in the browser, and replays of the committed example runs.
 It is the only dashboard: `docker compose up` builds and starts it as the `web` service on `http://127.0.0.1:3000` (the control service on
 :8088 is an API and serves no page). `python -m nightshift judge` is still the judge path and does not need it.
 
-**It cannot change anything.** There is no POST helper in the client, and a test fails if any non-GET request is sent. There are no
-approve, deny, kill or unkill buttons; those are `python -m nightshift kill`, `unkill` and `approvals`. The token is typed
-into a password field and kept in memory only (never in a URL, storage, cookie or the bundle).
+**It changes nothing until you turn Operator mode on.** Operator mode is off at every load, never stored, live mode only, and turns itself off
+after 5 idle minutes. With it on and a typed name and reason, four controls appear: **Kill** and **Unkill** (in the amber bar) and **Approve** and
+**Deny** (on a pending approval card). Kill, Unkill and Approve need a second click. The only code that sends a non-GET request is `postAction()` in
+`src/lib/api/client.ts`, and it can reach exactly those four endpoints; snapshot mode renders no write control at all. The token is typed into a
+password field and kept in memory only (never in a URL, storage, cookie or the bundle). Unkill reports the server's next step: the compose agent
+stays stopped after a kill, so `docker compose up -d agent` starts it again.
 
 ## Run it (no stack, no token)
 

@@ -114,8 +114,8 @@ function Rail() {
           );
         })}
       </ul>
-      <div className="mt-auto max-lg:hidden">
-        <div className="px-3 pb-2 text-[12px] text-text-2">
+      <div className="mt-auto">
+        <div className="px-3 pb-2 text-[12px] text-text-2 max-lg:hidden">
           <KeyHint>Ctrl K</KeyHint> palette
         </div>
         <OperatorToggle />

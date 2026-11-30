@@ -6,6 +6,7 @@ import { useSearchParam } from "@/lib/use-search-param";
 import { useData } from "@/lib/store";
 import { evaluateEventFor, gateWord, remaining, utcFull } from "@/lib/api/derive";
 import type { Approval, GateRow, Snapshot, TraceEvent } from "@/lib/api/schemas";
+import { ApprovalActions } from "@/components/shell/operator-actions";
 import { Empty, HashText, InertText, Meter, Metric, Missing, Mono, Panel, RuleChip, Skeleton, SourceChip, StateChip, TimeStamp, outcomeKind } from "@/components/primitives";
 import { Glyph } from "@/components/primitives/glyphs";
 
@@ -286,7 +287,8 @@ export function ApprovalCard({ a, now }: { a: Approval; now: string }) {
           ))}
         </ul>
       </div>
-      <p className="mt-2 text-[12px] text-text-2">read-only: enable operator mode (live mode only) to approve or deny; no write controls exist in this build</p>
+      {pending ? <ApprovalActions id={a.id} /> : null}
+      <p className="mt-2 text-[12px] text-text-2">read-only unless Operator mode is on (live mode only); approve and deny then act on the real control plane</p>
     </article>
   );
 }

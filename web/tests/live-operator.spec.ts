@@ -39,11 +39,12 @@ test("turning Operator mode on shows the persistent solid amber banner and needs
   await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /Trace chain/ }).click();
   await expect(banner).toBeVisible();
 
-  // there are no write controls anywhere in this build
-  for (const route of ["/", "/gate", "/safety"]) {
-    await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: route === "/" ? /Console/ : route === "/gate" ? /Decisions/ : /Safety/ }).click();
-    await expect(page.getByRole("button", { name: /^(approve|deny|kill|unkill)/i })).toHaveCount(0);
-  }
+  // the write controls are present now (and enabled, since by and reason are typed) but this live test NEVER clicks one: live tests are
+  // read-only against the running stack. Clicking is covered by the fixture project (fixture-operator.spec.ts).
+  await expect(page.getByTestId("op-kill")).toBeVisible();
+  await expect(page.getByTestId("op-unkill")).toBeVisible();
+  await page.getByLabel("Operator reason").fill("");
+  await expect(page.getByTestId("op-kill")).toBeDisabled(); // clearing the reason disables every write control again
 });
 
 test("Operator mode is not persisted: a reload forgets the token and the mode", async ({ page }) => {

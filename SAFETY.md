@@ -54,7 +54,7 @@ is wrong but allowed. They are listed with their reasons under "What the guardra
 
 ## The kill switch
 
-One action (`python -m nightshift kill`, or `POST /api/kill` on the control plane, which the dashboard does not offer) runs three layers, in this order
+One action (`python -m nightshift kill`, or the dashboard's Kill button in Operator mode, which sends `POST /api/kill`) runs three layers, in this order
 (`src/nightshift/control/killswitch.py`):
 
 1. **Soft.** A durable row in `control.kill_signals` plus `pg_notify`, committed together.

@@ -1,11 +1,12 @@
 "use client";
-// Operator mode (design/identity.md section 6): store + toggle + persistent banner ONLY. There are no write controls in
-// this phase (approve, deny, kill, unkill): their response shapes were never observed. canWrite() is the gate a future
-// write button must pass. Off at load, never persisted, live mode only, typed by and reason required.
+// Operator mode (design/identity.md section 6): store + toggle + persistent banner. The write controls (kill, unkill, approve,
+// deny) live in operator-actions.tsx; canWrite() is the gate each must pass. Off at load, never persisted, live mode only,
+// typed by and reason required, and it turns itself off after 5 idle minutes.
 import { useEffect, useState } from "react";
 import { DATA_MODE, OPERATOR_IDLE_MS, OPERATOR_WARN_MS } from "@/lib/config";
 import { canWrite, useOperator, useToken } from "@/lib/store";
 import { Glyph } from "@/components/primitives/glyphs";
+import { OperatorActionRow } from "@/components/shell/operator-actions";
 
 /** Rendered only in live mode with a token; in snapshot mode this component returns null and no code path enables it. */
 export function OperatorToggle() {
@@ -23,7 +24,7 @@ export function OperatorToggle() {
       >
         Operator mode: {enabled ? "ON" : "off"}
       </button>
-      <p className="mt-1 text-[12px] text-text-2">Read-only unless on. No write controls exist yet.</p>
+      <p className="mt-1 text-[12px] text-text-2">Read-only unless on. On: kill, unkill, approve and deny act on the real control plane.</p>
     </div>
   );
 }
@@ -86,8 +87,9 @@ export function OperatorBanner() {
         />
       </label>
       <span data-testid="operator-ready" className="font-normal">
-        {ready ? "by and reason entered" : "type by and reason before any action"}; no write controls in this build
+        {ready ? "by and reason entered: actions are enabled" : "type by and reason before any action"}
       </span>
+      <OperatorActionRow />
       {left <= OPERATOR_WARN_MS ? <span className="font-normal">turns off in {Math.max(0, Math.ceil(left / 1000))} s</span> : null}
       <button
         type="button"
